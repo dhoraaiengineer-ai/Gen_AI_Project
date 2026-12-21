@@ -1,160 +1,111 @@
-# FinAgent full stack, local (ADR-004, ADR-036). Secrets come from the root .env (never baked).
+# Auronexa GovernAI — local supporting services (ADR-040, docs/runbooks/local-stack.md).
 #
-#   docker compose up -d --build                     # postgres, redis, migrate, 6 MCP, api, ui
-#   docker compose --profile monitoring up -d        # + prometheus :9020, grafana :3021, jaeger
-#   docker compose --profile mlflow up -d mlflow     # MLflow UI :5020 over backend/mlruns
+# Supabase (PostgreSQL + pgvector, Storage) is NOT defined here: the Supabase CLI owns those
+# containers. Start it first:
 #
-# Published on 127.0.0.1 only: UI 3020, API 8020 (+ monitoring/MLflow ports). Postgres, Redis and
-# the MCP servers stay on the compose network (inspect SQL with `docker compose exec postgres psql`).
-# Data lives in a local Postgres + pgvector (not Supabase); sign-in still uses Supabase Auth.
+#   npm run db:start                            # db :54322 · API/Storage :54321 · Studio :54323
+#   docker compose up -d                        # Keycloak :8180 · OPA :8181 · Vault :8200 · Redis :6390
+#   docker compose --profile monitoring up -d   # + Prometheus :9020 · Grafana :3021 · Jaeger :16686
+#   docker compose --profile app up -d --build  # existing app containers (API :8020, UI :3020, MCP)
+#   powershell -File scripts/check-local-stack.ps1
+#
+# Everything is published on 127.0.0.1 only. Secrets come from the root .env and have no defaults:
+# KEYCLOAK_ADMIN_PASSWORD, VAULT_DEV_ROOT_TOKEN, REDIS_PASSWORD, GRAFANA_ADMIN_PASSWORD.
+# Keycloak `start-dev` and Vault `-dev` are LOCAL DEVELOPMENT MODES: in-memory/unsealed, never for
+# shared, staging or production environments.
 
-name: finagent
+name: auronexa
 
 x-hardening: &hardening
-  read_only: true
-  tmpfs: ["/tmp"]
   cap_drop: ["ALL"]
   security_opt: ["no-new-privileges:true"]
   restart: unless-stopped
 
-x-backend: &backend
+x-readonly: &readonly
   <<: *hardening
-  image: finagent-backend:local
-  env_file: [.env]
-  environment: &backend-env
-    APP_ENV: ${COMPOSE_APP_ENV:-local}  # local keeps /docs for checking; production hides it
-    LOG_FORMAT: json
-    DATABASE_URL: postgresql+psycopg://finagent:${LOCAL_PG_PASSWORD:-finagent_local}@postgres:5432/finagent
-    REDIS_URL: redis://redis:6379/0
-    REDIS_ENABLED: "true"
-    MCP_TRANSPORT: http
-    MCP_URL_TEMPLATE: http://mcp-{server}:{port}/mcp
-    MCP_SERVICE_TOKEN: ${MCP_SERVICE_TOKEN:?set MCP_SERVICE_TOKEN in .env (any long random string)}
-    MLFLOW_URL: sqlite:///mlruns/mlflow.db  # absent in the image → exported model bundles
-    OTEL_EXPORTER_OTLP_ENDPOINT: ${COMPOSE_OTEL_ENDPOINT:-}
-  depends_on:
-    migrate:
-      condition: service_completed_successfully
-
-x-mcp: &mcp
-  <<: *backend
-  healthcheck:
-    test: ["CMD-SHELL", "curl -fsS http://127.0.0.1:$$MCP_PORT/health || exit 1"]
-    interval: 15s
-    timeout: 5s
-    start_period: 60s
-    retries: 5
+  read_only: true
+  tmpfs: ["/tmp"]
 
 services:
-  postgres:
-    image: pgvector/pgvector:pg17
+  # ------------------------------------------------------------------ identity (Phase 4 configures)
+  keycloak:
+    <<: *hardening
+    image: quay.io/keycloak/keycloak:26.8.1
+    command: ["start-dev"]
     environment:
-      POSTGRES_USER: finagent
-      POSTGRES_PASSWORD: ${LOCAL_PG_PASSWORD:-finagent_local}
-      POSTGRES_DB: finagent
-    volumes: ["pgdata:/var/lib/postgresql/data"]
-    healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U finagent -d finagent"]
-      interval: 5s
-      timeout: 3s
-      retries: 20
-    restart: unless-stopped
+      KC_BOOTSTRAP_ADMIN_USERNAME: ${KEYCLOAK_ADMIN_USER:-admin}
+      KC_BOOTSTRAP_ADMIN_PASSWORD: ${KEYCLOAK_ADMIN_PASSWORD:?set KEYCLOAK_ADMIN_PASSWORD in .env}
+      # Stable issuer for browser and backend alike (token `iss` must not depend on the caller).
+      KC_HOSTNAME: http://127.0.0.1:8180
+      KC_HEALTH_ENABLED: "true"
+      KC_METRICS_ENABLED: "true"
+      JAVA_OPTS_KC_HEAP: "-XX:MaxRAMPercentage=60"
+    volumes: ["keycloak-data:/opt/keycloak/data"]
+    ports: ["127.0.0.1:8180:8080"]
+    mem_limit: 1g
+    healthcheck:  # the image has no curl: plain HTTP over bash on the management port
+      test: ["CMD-SHELL", "exec 3<>/dev/tcp/127.0.0.1/9000 && printf 'GET /health/ready HTTP/1.0\\r\\n\\r\\n' >&3 && grep -q '\"UP\"' <&3"]
+      interval: 15s
+      timeout: 5s
+      start_period: 90s
+      retries: 10
 
+  # ------------------------------------------------------------------ policy decision point (Phase 5)
+  opa:
+    <<: *readonly
+    image: openpolicyagent/opa:1.23.0-static
+    command:
+      - run
+      - --server
+      - --addr=0.0.0.0:8181
+      - --authorization=basic          # infrastructure/opa/system: no policy/data writes over HTTP
+      - --ignore=*_test.rego
+      - --log-level=info
+      - /policies
+      - /system
+    volumes:
+      - ./infrastructure/opa/policies:/policies:ro
+      - ./infrastructure/opa/system:/system:ro
+    ports: ["127.0.0.1:8181:8181"]
+    mem_limit: 128m
+    # Static image has no shell or curl: health is checked from the host (scripts/check-local-stack.ps1).
+
+  # ------------------------------------------------------------------ secrets (Phase 7 configures)
+  vault:
+    <<: *hardening
+    image: hashicorp/vault:2.2.2
+    command: ["server", "-dev", "-dev-listen-address=0.0.0.0:8200"]
+    user: "100:1000"  # the image's vault user: no su-exec/setcap step, so cap_drop ALL works
+    environment:
+      VAULT_DEV_ROOT_TOKEN_ID: ${VAULT_DEV_ROOT_TOKEN:?set VAULT_DEV_ROOT_TOKEN in .env}
+      VAULT_ADDR: http://127.0.0.1:8200
+      SKIP_SETCAP: "true"
+      SKIP_CHOWN: "true"
+    ports: ["127.0.0.1:8200:8200"]
+    mem_limit: 256m
+    healthcheck:
+      test: ["CMD", "vault", "status"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+
+  # ------------------------------------------------------------------ cache, memory, rate limits
   redis:
-    image: redis:7-alpine
-    command: ["redis-server", "--save", "", "--appendonly", "no", "--maxmemory", "128mb",
-              "--maxmemory-policy", "allkeys-lru"]
-    <<: *hardening
+    <<: *readonly
+    image: redis:7.4.12-alpine
     user: "999:999"  # the image's redis user: no gosu step, so cap_drop ALL works
+    environment:
+      REDIS_PASSWORD: ${REDIS_PASSWORD:?set REDIS_PASSWORD in .env}
+    command: ["sh", "-c", "exec redis-server --requirepass \"$$REDIS_PASSWORD\" --save '' --appendonly no --maxmemory 128mb --maxmemory-policy allkeys-lru"]
+    ports: ["127.0.0.1:6390:6379"]
+    mem_limit: 192m
     healthcheck:
-      test: ["CMD", "redis-cli", "ping"]
+      test: ["CMD-SHELL", "redis-cli -a \"$$REDIS_PASSWORD\" --no-auth-warning ping | grep -q PONG"]
       interval: 5s
       timeout: 3s
       retries: 20
 
-  # One-shot: schema + RLS, synthetic seed, sample knowledge base (idempotent on re-runs).
-  # Cost: ingestion makes ~1 embedding call per changed file (~12 calls, ~2k tokens per tenant).
-  migrate:
-    <<: *hardening
-    image: finagent-backend:local
-    build:
-      context: .
-      dockerfile: backend/Dockerfile
-    env_file: [.env]
-    environment:
-      <<: *backend-env
-    command: >
-      sh -c "alembic upgrade head &&
-             python -m scripts.seed &&
-             python -m scripts.ingest_kb --tenant northwind &&
-             python -m scripts.ingest_kb --tenant contoso"
-    restart: "no"
-    depends_on:
-      postgres: {condition: service_healthy}
-      redis: {condition: service_healthy}
-
-  mcp-market:
-    <<: *mcp
-    command: ["python", "-m", "src.mcp.run", "market", "--host", "0.0.0.0"]
-    environment: {<<: *backend-env, MCP_PORT: "8021"}
-  mcp-finance:
-    <<: *mcp
-    command: ["python", "-m", "src.mcp.run", "finance", "--host", "0.0.0.0"]
-    environment: {<<: *backend-env, MCP_PORT: "8022"}
-  mcp-risk:
-    <<: *mcp
-    command: ["python", "-m", "src.mcp.run", "risk", "--host", "0.0.0.0"]
-    environment: {<<: *backend-env, MCP_PORT: "8023"}
-  mcp-research:
-    <<: *mcp
-    command: ["python", "-m", "src.mcp.run", "research", "--host", "0.0.0.0"]
-    environment: {<<: *backend-env, MCP_PORT: "8024"}
-  mcp-portfolio:
-    <<: *mcp
-    command: ["python", "-m", "src.mcp.run", "portfolio", "--host", "0.0.0.0"]
-    environment: {<<: *backend-env, MCP_PORT: "8025"}
-  mcp-ml:
-    <<: *mcp
-    command: ["python", "-m", "src.mcp.run", "ml", "--host", "0.0.0.0"]
-    environment: {<<: *backend-env, MCP_PORT: "8026"}
-
-  api:
-    <<: *backend
-    ports: ["127.0.0.1:8020:8020"]
-    depends_on:
-      migrate: {condition: service_completed_successfully}
-      mcp-market: {condition: service_healthy}
-      mcp-finance: {condition: service_healthy}
-      mcp-risk: {condition: service_healthy}
-      mcp-research: {condition: service_healthy}
-      mcp-portfolio: {condition: service_healthy}
-      mcp-ml: {condition: service_healthy}
-
-  frontend:
-    <<: *hardening
-    image: finagent-frontend:local
-    build:
-      context: frontend
-      args:
-        SUPABASE_URL: ${SUPABASE_URL:-}
-        SUPABASE_PUBLISHABLE_KEY: ${SUPABASE_PUBLISHABLE_KEY:-}
-        NEXT_PUBLIC_API_MODE: proxy
-    environment:
-      API_INTERNAL_URL: http://api:8020
-    ports: ["127.0.0.1:3020:3020"]
-    depends_on:
-      api: {condition: service_healthy}
-
-  # ------------------------------------------------------------ profiles
-  mlflow:
-    profiles: ["mlflow"]
-    image: ghcr.io/mlflow/mlflow:v3.5.0
-    command: ["mlflow", "server", "--host", "0.0.0.0", "--port", "5020",
-              "--backend-store-uri", "sqlite:////mlruns/mlflow.db", "--serve-artifacts",
-              "--artifacts-destination", "/mlruns/artifacts"]
-    volumes: ["./backend/mlruns:/mlruns"]
-    ports: ["127.0.0.1:5020:5020"]
-
+  # ------------------------------------------------------------------ profile: monitoring
   prometheus:
     profiles: ["monitoring"]
     image: prom/prometheus:v3.5.0
@@ -170,7 +121,7 @@ services:
     image: grafana/grafana:12.1.0
     environment:
       GF_SERVER_HTTP_PORT: "3021"
-      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_ADMIN_PASSWORD:-admin}
+      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_ADMIN_PASSWORD:?set GRAFANA_ADMIN_PASSWORD in .env}
       GF_USERS_ALLOW_SIGN_UP: "false"
     volumes:
       - ./monitoring/grafana/provisioning:/etc/grafana/provisioning:ro
@@ -185,6 +136,110 @@ services:
       COLLECTOR_OTLP_ENABLED: "true"
     ports: ["127.0.0.1:16686:16686"]
 
+  # ------------------------------------------------------------------ profile: app
+  # The existing application, now on the Supabase CLI database (reached via host.docker.internal).
+  # Sign-in still uses the old Supabase Auth project until Keycloak replaces it (Phases 4 and 16).
+  migrate:
+    <<: *readonly
+    profiles: ["app"]
+    image: auronexa-backend:local
+    build:
+      context: .
+      dockerfile: backend/Dockerfile
+    env_file: [.env]
+    environment: &backend-env
+      APP_ENV: ${COMPOSE_APP_ENV:-local}
+      LOG_FORMAT: json
+      # Supabase CLI database from inside Docker, e.g.
+      # postgresql+psycopg://postgres:<password>@host.docker.internal:54322/postgres
+      DATABASE_URL: ${COMPOSE_DATABASE_URL:-}
+      REDIS_URL: redis://:${REDIS_PASSWORD}@redis:6379/0
+      REDIS_ENABLED: "true"
+      MCP_TRANSPORT: http
+      MCP_URL_TEMPLATE: http://mcp-{server}:{port}/mcp
+      MCP_SERVICE_TOKEN: ${MCP_SERVICE_TOKEN:-}  # the MCP servers refuse to start without it
+      MLFLOW_URL: sqlite:///mlruns/mlflow.db
+      OTEL_EXPORTER_OTLP_ENDPOINT: ${COMPOSE_OTEL_ENDPOINT:-}
+    extra_hosts: ["host.docker.internal:host-gateway"]
+    command: >
+      sh -c "alembic upgrade head &&
+             python -m scripts.seed &&
+             python -m scripts.ingest_kb --tenant northwind &&
+             python -m scripts.ingest_kb --tenant contoso"
+    restart: "no"
+    depends_on:
+      redis: {condition: service_healthy}
+
+  mcp-market: &mcp
+    <<: *readonly
+    profiles: ["app"]
+    image: auronexa-backend:local
+    env_file: [.env]
+    environment: {<<: *backend-env, MCP_PORT: "8021"}
+    extra_hosts: ["host.docker.internal:host-gateway"]
+    command: ["python", "-m", "src.mcp.run", "market", "--host", "0.0.0.0"]
+    depends_on:
+      migrate: {condition: service_completed_successfully}
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fsS http://127.0.0.1:$$MCP_PORT/health || exit 1"]
+      interval: 15s
+      timeout: 5s
+      start_period: 60s
+      retries: 5
+  mcp-finance:
+    <<: *mcp
+    environment: {<<: *backend-env, MCP_PORT: "8022"}
+    command: ["python", "-m", "src.mcp.run", "finance", "--host", "0.0.0.0"]
+  mcp-risk:
+    <<: *mcp
+    environment: {<<: *backend-env, MCP_PORT: "8023"}
+    command: ["python", "-m", "src.mcp.run", "risk", "--host", "0.0.0.0"]
+  mcp-research:
+    <<: *mcp
+    environment: {<<: *backend-env, MCP_PORT: "8024"}
+    command: ["python", "-m", "src.mcp.run", "research", "--host", "0.0.0.0"]
+  mcp-portfolio:
+    <<: *mcp
+    environment: {<<: *backend-env, MCP_PORT: "8025"}
+    command: ["python", "-m", "src.mcp.run", "portfolio", "--host", "0.0.0.0"]
+  mcp-ml:
+    <<: *mcp
+    environment: {<<: *backend-env, MCP_PORT: "8026"}
+    command: ["python", "-m", "src.mcp.run", "ml", "--host", "0.0.0.0"]
+
+  api:
+    <<: *readonly
+    profiles: ["app"]
+    image: auronexa-backend:local
+    env_file: [.env]
+    environment: *backend-env
+    extra_hosts: ["host.docker.internal:host-gateway"]
+    ports: ["127.0.0.1:8020:8020"]
+    depends_on:
+      migrate: {condition: service_completed_successfully}
+      mcp-market: {condition: service_healthy}
+      mcp-finance: {condition: service_healthy}
+      mcp-risk: {condition: service_healthy}
+      mcp-research: {condition: service_healthy}
+      mcp-portfolio: {condition: service_healthy}
+      mcp-ml: {condition: service_healthy}
+
+  frontend:
+    <<: *readonly
+    profiles: ["app"]
+    image: auronexa-frontend:local
+    build:
+      context: frontend
+      args:
+        SUPABASE_URL: ${SUPABASE_URL:-}
+        SUPABASE_PUBLISHABLE_KEY: ${SUPABASE_PUBLISHABLE_KEY:-}
+        NEXT_PUBLIC_API_MODE: proxy
+    environment:
+      API_INTERNAL_URL: http://api:8020
+    ports: ["127.0.0.1:3020:3020"]
+    depends_on:
+      api: {condition: service_healthy}
+
 volumes:
-  pgdata:
+  keycloak-data:
   promdata:

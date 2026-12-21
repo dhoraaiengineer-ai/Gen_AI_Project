@@ -1,0 +1,77 @@
+# Runbook — local stack
+
+How to start, check and stop the Auronexa GovernAI local infrastructure. Design: ADR-040.
+
+## Prerequisites
+
+- Docker Desktop running (WSL 2 backend). Give it at least 6 GB of memory; close other heavy apps.
+- Node.js 20+ (`node -v`), then `npm install` once at the repository root (installs the pinned
+  Supabase CLI).
+- `.env` at the repository root with `KEYCLOAK_ADMIN_PASSWORD`, `VAULT_DEV_ROOT_TOKEN`,
+  `REDIS_PASSWORD` and `GRAFANA_ADMIN_PASSWORD` (long random strings; see `.env.example`).
+- About 5 GB free disk space for images on the first run.
+
+## Start
+
+```powershell
+npm run db:start              # Supabase: database, Storage, Studio (first run downloads images)
+npm run db:status             # URLs and local keys — use these values, never guess them
+docker compose up -d          # Keycloak, OPA, Vault, Redis
+powershell -File scripts/check-local-stack.ps1
+```
+
+Optional:
+
+```powershell
+docker compose --profile monitoring up -d     # Prometheus, Grafana, Jaeger
+docker compose --profile app up -d --build    # existing API, MCP servers and UI
+```
+
+## Services
+
+| Service | URL (127.0.0.1 only) | Notes |
+|---|---|---|
+| Supabase database | `postgresql://…@127.0.0.1:54322/postgres` | Credentials from `npm run db:status` |
+| Supabase API gateway + Storage | http://127.0.0.1:54321 | Backend only; service-role key never in the browser |
+| Supabase Studio | http://127.0.0.1:54323 | Database admin UI |
+| Keycloak | http://127.0.0.1:8180 | Admin user `KEYCLOAK_ADMIN_USER`; realm added in Phase 4 |
+| OPA | http://127.0.0.1:8181 | Default deny; policy uploads over HTTP refused |
+| Vault | http://127.0.0.1:8200 | Dev mode, in-memory: contents vanish on restart |
+| Redis | `redis://:<REDIS_PASSWORD>@127.0.0.1:6390/0` | Password required |
+| Prometheus / Grafana / Jaeger | :9020 / :3021 / :16686 | `monitoring` profile |
+| API / UI | :8020 / :3020 | `app` profile |
+
+## Stop
+
+```powershell
+docker compose --profile app --profile monitoring down   # keeps volumes (Keycloak data)
+npm run db:stop                                          # keeps the Supabase database volume
+```
+
+`npx supabase db reset` and `docker compose down -v` **delete local data**. Use them only on this
+machine, only when you mean to.
+
+## Policy tests
+
+```powershell
+# (/opa is the binary inside the image, so mount the policies elsewhere)
+docker run --rm -v "${PWD}/infrastructure/opa:/work:ro" openpolicyagent/opa:1.23.0-static test /work -v
+```
+
+## Troubleshooting
+
+| Symptom | Fix |
+|---|---|
+| `docker` cannot connect to `dockerDesktopLinuxEngine` | Start Docker Desktop and wait until it reports running |
+| Compose: `set KEYCLOAK_ADMIN_PASSWORD in .env` | Add the four local secrets to `.env` |
+| Containers killed / Docker Desktop freezes | Low memory: stop the `monitoring`/`app` profiles, close apps, or restart Docker Desktop (`wsl --shutdown`) |
+| A port is already in use | `netstat -ano \| findstr :<port>` and stop the old process or container |
+| Keycloak `unhealthy` for the first minute | Normal on first start (build step); `start_period` is 90 s |
+| Backend can't reach Redis from the host | Put the password in `REDIS_URL` (`redis://:<password>@127.0.0.1:6390/0`) |
+
+## Safety notes
+
+- Keycloak `start-dev` and Vault `-dev` are not production modes. Never expose these ports beyond
+  this machine.
+- Never put the Supabase service-role key, database password, Vault token or any API key into
+  frontend (`NEXT_PUBLIC_*` / `VITE_*`) variables.

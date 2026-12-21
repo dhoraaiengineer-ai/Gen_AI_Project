@@ -191,3 +191,16 @@ jobs:
         run: |
           docker run --rm --entrypoint promtool -v "$PWD/monitoring/prometheus:/etc/prometheus:ro" \
             prom/prometheus:v3.5.0 check config /etc/prometheus/prometheus.yml
+      - name: OPA policy tests (default deny, no policy writes over HTTP)
+        run: |
+          docker run --rm -v "$PWD/infrastructure/opa:/work:ro" openpolicyagent/opa:1.23.0-static \
+            test /work -v
+      - name: Compose file (placeholder secrets, all profiles)
+        env:
+          KEYCLOAK_ADMIN_PASSWORD: ci-placeholder
+          VAULT_DEV_ROOT_TOKEN: ci-placeholder
+          REDIS_PASSWORD: ci-placeholder
+          GRAFANA_ADMIN_PASSWORD: ci-placeholder
+        run: |
+          touch .env
+          docker compose --profile app --profile monitoring config --quiet

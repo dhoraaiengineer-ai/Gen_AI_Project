@@ -1,0 +1,13 @@
+{
+  "name": "auronexa-governai",
+  "private": true,
+  "description": "Repository tooling: Supabase CLI for the local database and Storage stack (docs/runbooks/local-stack.md).",
+  "scripts": {
+    "db:start": "supabase start -x postgrest,imgproxy",
+    "db:stop": "supabase stop",
+    "db:status": "supabase status"
+  },
+  "devDependencies": {
+    "supabase": "3.5.0"
+  }
+}
