@@ -57,11 +57,19 @@ $anon = Get-Status GET 'http://127.0.0.1:54321/storage/v1/object/list/documents'
 Add-Result 'Storage refuses anonymous access' ($anon.Code -ge 400 -and $anon.Code -lt 500) "HTTP $($anon.Code)"
 
 # Supabase CLI's local MCP endpoint (execute_sql, apply_migration) answers without credentials.
+# Inbound block rule for the Supabase ports (ADR-040). netsh works without administrator rights.
+$fw = (netsh advfirewall firewall show rule name="Auronexa: block network access to Supabase local ports" 2>$null | Out-String)
+$fwBlock = ($fw -match 'Enabled:\s+Yes' -and $fw -match 'Action:\s+Block' -and $fw -match 'LocalPort:\s+54320-54329')
+Add-Result 'Firewall blocks network access to Supabase ports' $fwBlock $(if ($fwBlock) { 'inbound TCP 54320-54329 blocked, all profiles' } else { 'rule missing or changed' })
+
 $mcp = Get-Status POST 'http://127.0.0.1:54321/mcp' '{"jsonrpc":"2.0","id":1,"method":"tools/list","params":{}}' @{ Accept = 'application/json, text/event-stream' }
-if ($mcp.Code -eq 200 -and $mcp.Body -match 'execute_sql') {
-    Add-Warning 'Supabase MCP endpoint requires credentials' 'open: execute_sql without auth (ADR-040)'
-} else {
+# Pass only on an explicit refusal; any other answer means the endpoint is open or unknown.
+if ($mcp.Code -eq 401 -or $mcp.Code -eq 403) {
     Add-Result 'Supabase MCP endpoint requires credentials' $true "HTTP $($mcp.Code)"
+} elseif ($fwBlock) {
+    Add-Warning 'Supabase MCP endpoint requires credentials' "HTTP $($mcp.Code), no auth; this machine only (firewall rule, ADR-040)"
+} else {
+    Add-Result 'Supabase MCP endpoint requires credentials' $false "HTTP $($mcp.Code), no auth and NETWORK-REACHABLE"
 }
 
 # ------------------------------------------------------------------ Compose services
@@ -110,7 +118,11 @@ foreach ($p in $ports) {
     $exposed = @($addrs | Where-Object { $_ -ne '127.0.0.1' -and $_ -ne '::1' })
     $detail = $(if ($addrs.Count) { $addrs -join ', ' } else { 'not listening' })
     if ($addrs.Count -gt 0 -and $exposed.Count -gt 0 -and $supabasePorts -contains $p) {
-        Add-Warning "Port $p bound to localhost only" "$detail (Supabase CLI; firewall-dependent)"
+        if ($fwBlock) {
+            Add-Result "Port $p reachable from this machine only" $true "$detail; blocked inbound by firewall rule"
+        } else {
+            Add-Result "Port $p reachable from this machine only" $false "$detail; no firewall block rule"
+        }
     } else {
         Add-Result "Port $p bound to localhost only" ($addrs.Count -gt 0 -and $exposed.Count -eq 0) $detail
     }

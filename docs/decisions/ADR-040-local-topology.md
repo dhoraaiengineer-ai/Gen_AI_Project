@@ -31,7 +31,16 @@ the only identity provider, OPA, Vault and Redis, on a 12 GB development machine
 - Supabase CLI containers live on their own Docker network; services in Compose reach them only
   through the host.
 
-**Findings during Phase 2 validation (open, owner decision pending).**
+**Mitigation (owner decision A, 2026-12-21).** Windows Firewall rule
+`Auronexa-Block-Supabase-LAN` blocks inbound TCP 54320–54329 on every profile (loopback is not
+filtered), so the Supabase ports are reachable from this machine only. The health check verifies
+the rule and fails if it is missing. The unauthenticated local MCP endpoint stays a WARN: it is
+local-only and grants no more than the CLI's well-known local database password already does. It
+is closed for real by a least-privilege application database role (Phases 3 and 6) and by
+re-evaluating a newer Supabase CLI once it is eligible. Remove the rule (administrator):
+`Remove-NetFirewallRule -Name Auronexa-Block-Supabase-LAN`.
+
+**Findings during Phase 2 validation.**
 - The Supabase CLI Docker stack (v3.5) publishes the API (54321), database (54322) and Studio
   (54323) on **all interfaces**; it has no bind-address option (`local.listen_address` applies only
   to the experimental native stack). The database uses the CLI's well-known local password.
