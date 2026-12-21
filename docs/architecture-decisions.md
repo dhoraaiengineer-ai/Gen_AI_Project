@@ -443,3 +443,7 @@ Terraform (validate only): VPC, EKS, ECR, GitHub OIDC role, S3, ElastiCache, Sec
 CloudWatch; OpenSearch and RDS behind flags. API Gateway is omitted: the ALB already terminates
 TLS and the UI proxies the API, so a second gateway adds cost without a control we need. CI runs
 on every push; CD is `workflow_dispatch` only.
+
+## ADR-039 — Evolve FinAgent into Auronexa GovernAI
+Recorded in [decisions/ADR-039-auronexa-migration-decisions.md](decisions/ADR-039-auronexa-migration-decisions.md).
+New records go in `docs/decisions/`, one file each.
