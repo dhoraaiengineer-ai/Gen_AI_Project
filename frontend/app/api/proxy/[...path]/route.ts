@@ -6,7 +6,8 @@ import type { NextRequest } from "next/server";
 export const dynamic = "force-dynamic";
 
 const API = process.env.API_INTERNAL_URL ?? `http://127.0.0.1:${process.env.API_PORT ?? "8020"}`;
-const REQUEST_HEADERS = ["authorization", "content-type", "accept", "x-request-id", "traceparent"];
+// x-tenant-id: the user's tenant choice; the API verifies it against their memberships.
+const REQUEST_HEADERS = ["authorization", "content-type", "accept", "x-request-id", "x-tenant-id", "traceparent"];
 const RESPONSE_HEADERS = [
   "content-type",
   "cache-control",

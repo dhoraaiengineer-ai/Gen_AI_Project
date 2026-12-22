@@ -365,7 +365,8 @@ INTERPRETATION · RECOMMENDATION · ASSUMPTION · UNCERTAINTY**; predictions are
   of daily prices, benchmark), portfolios, holdings and trades, customers, accounts and ~50k payment transactions
   with labelled fraud, ML predictions, knowledge base, approvals, conversations, audit, `agent_runs`,
   `a2a_messages`, `mcp_tool_calls` and the LangGraph checkpointer.
-- **Row-level security on every table**; the publishable key reads nothing (`scripts.verify_rls`).
+- **Row-level security on every table**; Supabase's Data API roles (`anon`, `authenticated`,
+  `service_role`) have no table privileges (`tests/integration/test_database.py`).
 - **Multi-tenancy** (ADR-026): two firms, Northwind and Contoso. The tenant comes only from the JWT; every
   tenant-owned query is filtered automatically, with `tenant_isolation` RLS policies as a second layer.
 - **Authentication:** Supabase JWT verified against JWKS (ES256/RS256, 30 s leeway); the role comes only from
@@ -425,7 +426,7 @@ cd backend
 uv sync
 npm --prefix .. run db:migrate                  # supabase/migrations on the local Supabase stack (ADR-041)
 uv run python -m scripts.seed                   # synthetic data, idempotent (~40 s)
-uv run python -m scripts.create_demo_users      # demo users per role; password in DEMO_USER_PASSWORD
+uv run python -m scripts.keycloak_bootstrap     # Keycloak realm + demo users per role; password in KEYCLOAK_DEMO_USER_PASSWORD
 uv run python -m scripts.train_models           # fraud, risk and forecast models (~8 min, no LLM calls)
 uv run python -m scripts.make_kb_samples        # 12 sample documents
 uv run python -m scripts.ingest_kb              # knowledge base (~12 embedding calls)

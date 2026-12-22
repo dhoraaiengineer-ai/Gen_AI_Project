@@ -245,7 +245,9 @@ def _dependency_calls(route: Any) -> Iterator[object]:
 
 
 def _is_auth_guard(call: object) -> bool:
-    return getattr(call, "__name__", "") == "require_user" or hasattr(call, "required_role")
+    # require_identity: verified identity without a tenant (tenant picker only, ADR-042).
+    name = getattr(call, "__name__", "")
+    return name in {"require_user", "require_identity"} or hasattr(call, "required_role")
 
 
 def test_every_route_requires_auth_or_is_documented_public() -> None:

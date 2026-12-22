@@ -113,6 +113,16 @@ class ToolCallRecord:
     error_code: str | None = None
 
 
+class AgentDirectory(Protocol):
+    """Agent registry check (ADR-042): ``None`` = allowed, otherwise the denial reason.
+
+    Must deny unknown, suspended, revoked, expired and out-of-tenant agents and tools outside the
+    agent's grant, and must raise (never allow) when the registry cannot be read.
+    """
+
+    async def check(self, agent: str, tenant_id: str, tool: str) -> str | None: ...
+
+
 class ToolCallRecorder(Protocol):
     async def record(self, call: ToolCallRecord) -> None: ...
 

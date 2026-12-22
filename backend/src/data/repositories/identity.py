@@ -15,7 +15,8 @@ import uuid
 from dataclasses import dataclass
 from typing import Any
 
-from sqlalchemy import select
+from sqlalchemy import func, select
+from sqlalchemy.dialects.postgresql import insert as pg_insert
 
 from src.db.models import AppUser, Tenant, TenantMembership, TenantSettings
 from src.db.session import Database
@@ -114,6 +115,37 @@ class IdentityRepository:
         async with self.db.sessions() as session:
             row = (await session.execute(stmt)).first()
         return _membership(row[0], row[1]) if row else None
+
+    # ------------------------------------------------------------------ provisioning (bootstrap)
+    async def ensure_identity(
+        self, issuer: str, subject: str, *, email: str | None, display_name: str | None
+    ) -> str:
+        """Create or refresh one identity; returns its app user id. Operator/bootstrap use only."""
+        stmt = (
+            pg_insert(AppUser)
+            .values(idp_issuer=issuer, idp_subject=subject, email=email, display_name=display_name)
+            .on_conflict_do_update(
+                index_elements=[AppUser.idp_issuer, AppUser.idp_subject],
+                set_={"email": email, "display_name": display_name, "updated_at": func.now()},
+            )
+            .returning(AppUser.id)
+        )
+        async with self.db.session() as session:
+            user_id = (await session.execute(stmt)).scalar_one()
+        return str(user_id)
+
+    async def ensure_membership(self, user_id: str, tenant_id: str, role: str) -> None:
+        """Grant (or re-activate) ``role`` in a tenant. Operator/bootstrap use only."""
+        stmt = (
+            pg_insert(TenantMembership)
+            .values(user_id=uuid.UUID(user_id), tenant_id=uuid.UUID(tenant_id), role=role)
+            .on_conflict_do_update(
+                index_elements=[TenantMembership.tenant_id, TenantMembership.user_id],
+                set_={"role": role, "status": ACTIVE, "revoked_at": None, "updated_at": func.now()},
+            )
+        )
+        async with self.db.session() as session:
+            await session.execute(stmt)
 
     async def tenant_policy(self, tenant_id: str) -> TenantPolicy:
         """Settings for one tenant; a missing row means platform defaults (never an error)."""

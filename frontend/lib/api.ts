@@ -1,5 +1,6 @@
-// Model: typed API client for the Auronexa GovernAI backend (bearer token from Supabase).
+// Model: typed API client for the Auronexa GovernAI backend (bearer token from Keycloak).
 // Requests go through the same-origin proxy by default (lib/config.ts); mock mode uses fixtures.
+// The chosen tenant travels as X-Tenant-Id; the API verifies it against the user's memberships.
 import { API_BASE, API_MODE } from "@/lib/config";
 import { mockApi } from "@/lib/mock";
 import type {
@@ -14,6 +15,7 @@ import type {
   MarketSummary,
   Me,
   ModelCard,
+  MyTenant,
   NewsItem,
   Overview,
   PortfolioListItem,
@@ -42,6 +44,17 @@ async function failure(response: Response): Promise<ApiError> {
   return new ApiError(body?.error?.message ?? response.statusText, response.status, body?.error?.requestId, retry);
 }
 
+let selectedTenant: string | null = null;
+
+/** The tenant the user chose (sent as X-Tenant-Id); null lets single-tenant users default. */
+export function setTenant(tenantId: string | null): void {
+  selectedTenant = tenantId;
+}
+
+function authHeaders(token: string): Record<string, string> {
+  return selectedTenant ? { Authorization: `Bearer ${token}`, "X-Tenant-Id": selectedTenant } : { Authorization: `Bearer ${token}` };
+}
+
 async function request<T>(path: string, token: string, init?: RequestInit): Promise<T> {
   if (API_MODE === "mock") return mockApi.request<T>(path, init);
   const isForm = init?.body instanceof FormData;
@@ -51,7 +64,7 @@ async function request<T>(path: string, token: string, init?: RequestInit): Prom
       ...init,
       headers: {
         ...(isForm ? {} : { "Content-Type": "application/json" }),
-        Authorization: `Bearer ${token}`,
+        ...authHeaders(token),
         ...init?.headers,
       },
     });
@@ -76,6 +89,7 @@ export interface AnalyzeBody {
 
 export const api = {
   me: (token: string) => request<Me>("/api/v1/me", token),
+  myTenants: (token: string) => request<MyTenant[]>("/api/v1/me/tenants", token),
   portfolios: (token: string) => request<PortfolioListItem[]>("/api/v1/portfolios", token),
   portfolio: (token: string, id: string) => request<PortfolioView>(`/api/v1/portfolio/${id}`, token),
   risk: (token: string, id: string) => request<RiskView>(`/api/v1/risk/${id}`, token),
@@ -122,7 +136,7 @@ export const api = {
     try {
       response = await fetch(`${API_BASE}/api/v1/chat/stream`, {
         method: "POST",
-        headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
+        headers: { "Content-Type": "application/json", ...authHeaders(token) },
         body: JSON.stringify({ question, conversationId }),
         signal,
       });

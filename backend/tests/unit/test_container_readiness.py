@@ -25,5 +25,20 @@ def test_configured_services_are_required_for_readiness() -> None:
     assert set(container.health_checks) == {"opa", "keycloak", "vault"}
 
 
+def test_keycloak_probe_uses_the_jwks_override_in_containers() -> None:
+    container = Container.build(
+        make(
+            keycloak_issuer_url="http://127.0.0.1:8180/realms/auronexa",
+            keycloak_jwks_url="http://keycloak:8080/realms/auronexa/protocol/openid-connect/certs",
+        )
+    )
+    assert set(container.health_checks) == {"keycloak"}
+
+
+def test_authentication_fails_closed_without_keycloak_or_database() -> None:
+    bare = Container.build(make())
+    assert bare.jwt_verifier is None and bare.tenant_resolver is None
+
+
 def test_blank_urls_count_as_unconfigured() -> None:
     assert Container.build(make(opa_url=" ", vault_addr="")).health_checks == {}

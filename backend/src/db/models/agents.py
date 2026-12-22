@@ -19,8 +19,9 @@ from sqlalchemy import (
     String,
     Text,
     Uuid,
+    text,
 )
-from sqlalchemy.dialects.postgresql import JSONB
+from sqlalchemy.dialects.postgresql import ARRAY, JSONB
 from sqlalchemy.orm import Mapped, mapped_column
 
 from src.core.domain import (
@@ -32,6 +33,53 @@ from src.core.domain import (
     TOOL_CALL_STATUSES,
 )
 from src.db.base import Base, CreatedMixin, TenantScoped, TimestampMixin, in_list
+
+AGENT_SCOPES = ("platform", "tenant")
+AGENT_STATUSES = ("active", "suspended", "revoked")
+AGENT_RISK_LEVELS = ("low", "medium", "high")
+
+
+class AgentRecord(TimestampMixin, Base):
+    """Agent registry (ADR-042). Not ``TenantScoped``: platform agents have no tenant; the
+    directory filters by agent key and the caller's tenant explicitly."""
+
+    __tablename__ = "agents"
+    __table_args__ = (
+        CheckConstraint("key ~ '^[a-z][a-z0-9_]{1,39}$'", name="key_format"),
+        CheckConstraint(in_list("scope", AGENT_SCOPES), name="scope"),
+        CheckConstraint("(scope = 'platform') = (tenant_id IS NULL)", name="scope_tenant"),
+        CheckConstraint(in_list("status", AGENT_STATUSES), name="status"),
+        CheckConstraint(in_list("risk_level", AGENT_RISK_LEVELS), name="risk_level"),
+        Index(
+            "uq_agents_platform_key", "key", unique=True, postgresql_where=text("tenant_id IS NULL")
+        ),
+        Index(
+            "uq_agents_tenant_key",
+            "tenant_id",
+            "key",
+            unique=True,
+            postgresql_where=text("tenant_id IS NOT NULL"),
+        ),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=uuid.uuid4)
+    key: Mapped[str] = mapped_column(String(40), nullable=False)
+    tenant_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("tenants.id", ondelete="CASCADE"), index=True
+    )
+    scope: Mapped[str] = mapped_column(String(10), nullable=False)
+    display_name: Mapped[str] = mapped_column(String(120), nullable=False)
+    purpose: Mapped[str] = mapped_column(String(500), nullable=False)
+    owner: Mapped[str] = mapped_column(String(160), nullable=False)
+    status: Mapped[str] = mapped_column(String(10), nullable=False, default="active")
+    risk_level: Mapped[str] = mapped_column(String(10), nullable=False)
+    allowed_tools: Mapped[list[str]] = mapped_column(ARRAY(Text), nullable=False, default=list)
+    data_access: Mapped[dict[str, Any]] = mapped_column(JSONB, nullable=False, default=dict)
+    model_policy: Mapped[dict[str, Any]] = mapped_column(JSONB, nullable=False, default=dict)
+    version: Mapped[str] = mapped_column(String(20), nullable=False, default="1")
+    expires_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    status_reason: Mapped[str | None] = mapped_column(String(300))
+    status_changed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
 
 class AgentRun(TenantScoped, Base):

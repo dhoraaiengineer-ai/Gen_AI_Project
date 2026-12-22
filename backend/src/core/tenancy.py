@@ -1,7 +1,8 @@
 """Multi-tenancy (ADR-026): the current tenant for this request/task.
 
-A tenant is an asset-management firm. The tenant id comes only from the authenticated user's JWT
-(``app_metadata.tenant_id``) or, for system jobs, from an explicit ``tenant_scope(...)``. Every
+The tenant id comes only from the server-side membership check in ``require_user`` (the caller's
+verified Keycloak identity × ``tenant_memberships``, ADR-042) or, for system jobs, from an
+explicit ``tenant_scope(...)``. Never from token claims or browser input alone. Every
 tenant-scoped query is filtered automatically (``src/db/session.py``); code never passes tenant
 ids around by hand.
 """

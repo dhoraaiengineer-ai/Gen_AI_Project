@@ -1,7 +1,6 @@
 # Auronexa GovernAI UI image (Next.js standalone server on :3020). Build context = frontend/.
-#   docker build -t auronexa-frontend --build-arg SUPABASE_URL=... \
-#     --build-arg SUPABASE_PUBLISHABLE_KEY=... frontend
-# Only browser-safe values are build args (Supabase URL + *publishable* key, API mode). The API
+#   docker build -t auronexa-frontend --build-arg KEYCLOAK_ISSUER_URL=http://127.0.0.1:8180/realms/auronexa frontend
+# Only browser-safe, public values are build args (Keycloak issuer + public client id, API mode). The API
 # address is runtime-only (API_INTERNAL_URL, used by the same-origin proxy route).
 
 ARG NODE_IMAGE=node:24-bookworm-slim
@@ -13,11 +12,11 @@ RUN --mount=type=cache,target=/root/.npm npm ci --no-audit --no-fund
 
 FROM ${NODE_IMAGE} AS build
 WORKDIR /app
-ARG SUPABASE_URL=""
-ARG SUPABASE_PUBLISHABLE_KEY=""
+ARG KEYCLOAK_ISSUER_URL="http://127.0.0.1:8180/realms/auronexa"
+ARG KEYCLOAK_WEB_CLIENT_ID="auronexa-web"
 ARG NEXT_PUBLIC_API_MODE=proxy
-ENV SUPABASE_URL=${SUPABASE_URL} \
-    SUPABASE_PUBLISHABLE_KEY=${SUPABASE_PUBLISHABLE_KEY} \
+ENV KEYCLOAK_ISSUER_URL=${KEYCLOAK_ISSUER_URL} \
+    KEYCLOAK_WEB_CLIENT_ID=${KEYCLOAK_WEB_CLIENT_ID} \
     NEXT_PUBLIC_API_MODE=${NEXT_PUBLIC_API_MODE} \
     NEXT_OUTPUT=standalone \
     NEXT_TELEMETRY_DISABLED=1

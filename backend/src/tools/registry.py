@@ -17,6 +17,7 @@ from src.core.tenancy import tenant_scope
 from src.core.tracing import set_attributes, span
 from src.security.rbac import has_permission
 from src.tools.base import (
+    AgentDirectory,
     NullRecorder,
     ToolCallRecord,
     ToolCallRecorder,
@@ -47,9 +48,15 @@ def summarise_input(args: dict[str, Any]) -> dict[str, Any]:
 
 
 class ToolRegistry:
-    def __init__(self, recorder: ToolCallRecorder | None = None) -> None:
+    def __init__(
+        self,
+        recorder: ToolCallRecorder | None = None,
+        agent_directory: AgentDirectory | None = None,
+    ) -> None:
         self._specs: dict[str, ToolSpec] = {}
         self.recorder: ToolCallRecorder = recorder or NullRecorder()
+        # Agent registry (ADR-042). None only in offline tests and in-process demos without a DB.
+        self.agent_directory = agent_directory
 
     def register(self, spec: ToolSpec) -> None:
         if spec.name in self._specs:
@@ -96,7 +103,7 @@ class ToolRegistry:
             return done(ToolResult.failure(name, "not_found", f"unknown tool {name!r}"), "error")
 
         record = ToolCallRecord(name, server_name, "ok", 0.0, ctx, summarise_input(args))
-        denial = self._authorize(spec, ctx)
+        denial = await self._authorize(spec, ctx)
         if denial:
             record = _with(record, status="denied", error_code="unauthorized")
             await self._safe(self.recorder.audit_denied(record, denial))
@@ -144,11 +151,20 @@ class ToolRegistry:
         )
         return done(result, status)
 
-    def _authorize(self, spec: ToolSpec, ctx: ToolContext) -> str | None:
+    async def _authorize(self, spec: ToolSpec, ctx: ToolContext) -> str | None:
         if not ctx.tenant_id:
             return "no tenant in tool context"
-        if ctx.agent is not None and not agent_may_call(ctx.agent, spec.name):
-            return f"agent {ctx.agent!r} is not allowed to call {spec.name!r}"
+        if ctx.agent is not None:
+            if not agent_may_call(ctx.agent, spec.name):  # code allow-list (upper bound)
+                return f"agent {ctx.agent!r} is not allowed to call {spec.name!r}"
+            if self.agent_directory is not None:  # registry: status, expiry, scope, grant
+                try:
+                    denial = await self.agent_directory.check(ctx.agent, ctx.tenant_id, spec.name)
+                except Exception:
+                    logger.exception("agent registry unavailable", extra={"agent": ctx.agent})
+                    return "agent registry unavailable"  # fail closed
+                if denial:
+                    return denial
         if not has_permission(ctx.role, spec.permission):
             return f"role {ctx.role.value!r} lacks permission {spec.permission!r}"
         return None

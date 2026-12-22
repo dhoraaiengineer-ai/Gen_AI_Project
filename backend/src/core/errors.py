@@ -60,6 +60,12 @@ class Conflict(AppError):
     code = "conflict"
 
 
+class TenantSelectionRequired(Conflict):
+    """The caller belongs to several tenants and must choose one explicitly (MT-2.6)."""
+
+    code = "tenant_selection_required"
+
+
 class GuardrailBlocked(AppError):
     status_code = 400
     code = "guardrail_blocked"

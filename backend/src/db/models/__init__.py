@@ -3,6 +3,7 @@
 from src.db.models.agents import (
     A2AMessageRow,
     AgentEvent,
+    AgentRecord,
     AgentRun,
     Conversation,
     McpToolCall,
@@ -22,6 +23,7 @@ __all__ = [
     "A2AMessageRow",
     "Account",
     "AgentEvent",
+    "AgentRecord",
     "AgentRun",
     "AppUser",
     "Approval",

@@ -51,6 +51,25 @@ npm run db:stop                                          # keeps the Supabase da
 `npx supabase db reset` and `docker compose down -v` **delete local data**. Use them only on this
 machine, only when you mean to.
 
+## Sign-in (Keycloak, ADR-042)
+
+```powershell
+cd backend
+uv run python -m scripts.keycloak_bootstrap     # realm, clients, demo users, memberships (idempotent)
+uv run python -m scripts.dev_server             # API :8020
+cd ..\frontend; npm run build; npm start        # UI :3020 → "Sign in with Keycloak"
+```
+
+Demo users (password: `KEYCLOAK_DEMO_USER_PASSWORD` in `.env`): `risk@`, `pm@`, `compliance@`,
+`analyst@`, `fraud@`, `viewer@`, `admin@northwind.example.com`, `pm@contoso.example.com`, and
+`consultant@shared.example.com` (member of both tenants: picks a workspace after sign-in).
+
+Terminal access as a demo user: `uv run python -m scripts.api_call risk GET /api/v1/me`.
+Agent kill switch: `uv run python -m scripts.agent_status set market suspended --reason "..."`.
+
+`npm run test:e2e` runs `next dev` in the same `.next` folder: run `npm run build` again before
+`npm start` afterwards.
+
 ## Database schema and data (ADR-041)
 
 ```powershell

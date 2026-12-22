@@ -32,6 +32,11 @@ def _get_ok(url: str, transport: Transport) -> Probe:
     return probe
 
 
+def url_probe(url: str, transport: Transport = None) -> Probe:
+    """Any public endpoint that must answer 200 (e.g. a JWKS document)."""
+    return _get_ok(url, transport)
+
+
 def opa_probe(base_url: str, transport: Transport = None) -> Probe:
     return _get_ok(f"{base_url.rstrip('/')}/health", transport)
 

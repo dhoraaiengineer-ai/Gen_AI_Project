@@ -185,4 +185,57 @@ def test_tool_context_meta_round_trip() -> None:
     assert ToolContext.from_meta(original.to_meta()) == original
     assert (
         ToolContext.from_meta({"role": "superuser"}).role is Role.VIEWER
-    )  # unknown role → least privilege
+    )  # unknown role â†’ least privilege
+
+
+# ------------------------------------------------------------------ agent registry (ADR-042)
+
+
+class FakeDirectory:
+    def __init__(self, denial: str | None = None, *, broken: bool = False) -> None:
+        self.denial, self.broken, self.asked = denial, broken, []
+
+    async def check(self, agent: str, tenant_id: str, tool: str) -> str | None:
+        self.asked.append((agent, tenant_id, tool))
+        if self.broken:
+            raise ConnectionError("database down")
+        return self.denial
+
+
+async def test_registry_allows_active_agent(registry: ToolRegistry) -> None:
+    registry.agent_directory = FakeDirectory()
+    result = await registry.execute("calculate_var", {"portfolio_id": "PF-A"}, ctx())
+    assert result.ok
+    assert registry.agent_directory.asked == [("risk", TENANT, "calculate_var")]  # type: ignore[attr-defined]
+
+
+async def test_suspended_agent_is_denied_and_audited(
+    registry: ToolRegistry, recorder: InMemoryRecorder
+) -> None:
+    registry.agent_directory = FakeDirectory("agent 'risk' is suspended")
+    result = await registry.execute("calculate_var", {"portfolio_id": "PF-A"}, ctx())
+    assert not result.ok and result.error is not None
+    assert result.error.code == "unauthorized" and "suspended" in result.error.message
+    assert recorder.denied and "suspended" in recorder.denied[-1][1]
+
+
+async def test_unreadable_registry_fails_closed(registry: ToolRegistry) -> None:
+    registry.agent_directory = FakeDirectory(broken=True)
+    result = await registry.execute("calculate_var", {"portfolio_id": "PF-A"}, ctx())
+    assert not result.ok and result.error is not None
+    assert result.error.message == "agent registry unavailable"
+
+
+async def test_code_allow_list_still_applies_with_a_permissive_registry(
+    registry: ToolRegistry,
+) -> None:
+    registry.agent_directory = FakeDirectory()  # registry says yes ...
+    result = await registry.execute("calculate_var", {"portfolio_id": "PF-A"}, ctx(agent="market"))
+    assert not result.ok  # ... but the market agent's code allow-list does not include it
+
+
+async def test_direct_calls_do_not_consult_the_agent_registry(registry: ToolRegistry) -> None:
+    directory = FakeDirectory("should not be asked")
+    registry.agent_directory = directory
+    result = await registry.execute("calculate_var", {"portfolio_id": "PF-A"}, ctx(agent=None))
+    assert result.ok and directory.asked == []

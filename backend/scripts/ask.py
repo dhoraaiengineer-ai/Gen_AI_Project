@@ -1,10 +1,12 @@
 """Ask Auronexa GovernAI a question from the terminal, as a demo user (end-to-end through the real API).
 
-Signs in with Supabase (publishable key + DEMO_USER_PASSWORD), calls POST /api/v1/chat/stream on
-the running API and prints the live agent timeline and the final report.
+Signs in to the LOCAL Keycloak realm through the development-only `auronexa-dev-cli` client
+(password grant, KEYCLOAK_DEMO_USER_PASSWORD), calls POST /api/v1/chat/stream on the running API
+and prints the live agent timeline and the final report.
 
 Usage:
   uv run python -m scripts.ask "Why has the risk of Portfolio A increased?" [--user risk@northwind.example.com]
+  [--tenant <tenant id>]   # required for users with several tenants
 """
 
 from __future__ import annotations
@@ -18,23 +20,35 @@ import httpx
 
 from src.config.settings import get_settings
 
+DEV_CLIENT = "auronexa-dev-cli"  # local realm only (infrastructure/keycloak/realm-auronexa.json)
+
 
 def sign_in(email: str) -> str:
+    """Access token for a demo user from the local Keycloak realm (never printed)."""
     s = get_settings()
-    if not (s.supabase_url and s.supabase_publishable_key and s.demo_user_password):
-        raise SystemExit(
-            "SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY and DEMO_USER_PASSWORD must be set"
-        )
+    if not (s.keycloak_issuer_url and s.keycloak_demo_user_password):
+        raise SystemExit("KEYCLOAK_ISSUER_URL and KEYCLOAK_DEMO_USER_PASSWORD must be set")
     response = httpx.post(
-        f"{s.supabase_url.rstrip('/')}/auth/v1/token",
-        params={"grant_type": "password"},
-        headers={"apikey": s.supabase_publishable_key.get_secret_value()},
-        json={"email": email, "password": s.demo_user_password.get_secret_value()},
-        timeout=20,
+        f"{s.keycloak_issuer_url.rstrip('/')}/protocol/openid-connect/token",
+        data={
+            "grant_type": "password",
+            "client_id": DEV_CLIENT,
+            "username": email,
+            "password": s.keycloak_demo_user_password.get_secret_value(),
+            "scope": "openid",
+        },
+        timeout=60,
     )
     if response.status_code != 200:
         raise SystemExit(f"sign-in failed: HTTP {response.status_code} {response.text[:200]}")
     return str(response.json()["access_token"])
+
+
+def auth_headers(token: str, tenant: str | None) -> dict[str, str]:
+    headers = {"Authorization": f"Bearer {token}"}
+    if tenant:
+        headers["X-Tenant-Id"] = tenant
+    return headers
 
 
 def main() -> int:
@@ -46,6 +60,7 @@ def main() -> int:
     parser.add_argument("--user", default="risk@northwind.example.com")
     parser.add_argument("--api", default=f"http://127.0.0.1:{get_settings().api_port}")
     parser.add_argument("--json", action="store_true", help="print the full report JSON")
+    parser.add_argument("--tenant", help="tenant id (users who belong to several tenants)")
     args = parser.parse_args()
     token = sign_in(args.user)
     started = time.perf_counter()
@@ -54,7 +69,7 @@ def main() -> int:
         "POST",
         f"{args.api}/api/v1/chat/stream",
         json={"question": args.question},
-        headers={"Authorization": f"Bearer {token}"},
+        headers=auth_headers(token, args.tenant),
         timeout=180,
     ) as response:
         if response.status_code != 200:

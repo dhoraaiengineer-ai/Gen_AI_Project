@@ -8,6 +8,14 @@ export interface Me {
   permissions: string[];
 }
 
+/** One of the signed-in user's usable tenant memberships (GET /api/v1/me/tenants). */
+export interface MyTenant {
+  tenantId: string;
+  slug: string;
+  name: string;
+  role: string;
+}
+
 export interface PortfolioListItem {
   portfolioId: string;
   name: string;

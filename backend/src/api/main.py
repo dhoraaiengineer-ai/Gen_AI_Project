@@ -80,7 +80,14 @@ def create_app(settings: Settings | None = None, container: Container | None = N
         allow_origins=settings.cors_origin_list,
         allow_credentials=True,
         allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
-        allow_headers=["Authorization", "Content-Type", "X-Request-ID", "traceparent"],
+        # X-Tenant-Id: the caller's tenant choice, verified against memberships (ADR-042).
+        allow_headers=[
+            "Authorization",
+            "Content-Type",
+            "X-Request-ID",
+            "X-Tenant-Id",
+            "traceparent",
+        ],
         expose_headers=[
             "X-Request-ID",
             "Retry-After",

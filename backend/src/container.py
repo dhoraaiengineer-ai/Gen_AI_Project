@@ -32,6 +32,7 @@ from src.core.tokens import trim_to_tokens
 from src.data.ingestion.synthetic_news import SyntheticNewsProvider
 from src.data.processing.analytics import PortfolioAnalytics
 from src.data.repositories.activity import ActivityRepository
+from src.data.repositories.agent_registry import AgentRegistryRepository, DbAgentDirectory
 from src.data.repositories.approvals import ApprovalRepository
 from src.data.repositories.audit import AuditRepository
 from src.data.repositories.conversations import ConversationRepository
@@ -62,7 +63,7 @@ from src.providers.embeddings import build_embeddings
 from src.providers.kv import RedisKV
 from src.providers.llm import BREAKERS, LlmFactory
 from src.providers.ocr import TesseractOcr
-from src.providers.probes import keycloak_probe, opa_probe, vault_probe
+from src.providers.probes import keycloak_probe, opa_probe, url_probe, vault_probe
 from src.providers.reranker import CrossEncoderReranker
 from src.providers.search import TavilyNewsProvider
 from src.providers.tokenizer import token_counter
@@ -73,7 +74,7 @@ from src.rag.retrieval import HybridRetriever
 from src.rag.service import AnswerCache, KnowledgeService
 from src.rag.types import Reranker
 from src.security.audit import AuditService
-from src.security.auth import JwtVerifier
+from src.security.auth import JwtVerifier, TenantResolver
 from src.tools.base import NullRecorder, ToolCallRecorder, ToolContext
 from src.tools.catalog import build_registry
 from src.tools.deps import ToolDeps
@@ -122,7 +123,9 @@ class Container:
         # Governance services are required once configured: readiness fails closed without them.
         if settings.opa_url:
             container.health_checks["opa"] = opa_probe(settings.opa_url)
-        if settings.keycloak_issuer_url:
+        if settings.keycloak_jwks_url:  # containers: probe the signing keys they actually use
+            container.health_checks["keycloak"] = url_probe(settings.keycloak_jwks_url)
+        elif settings.keycloak_issuer_url:
             container.health_checks["keycloak"] = keycloak_probe(settings.keycloak_issuer_url)
         if settings.vault_addr:
             container.health_checks["vault"] = vault_probe(settings.vault_addr)
@@ -139,10 +142,22 @@ class Container:
 
     @cached_property
     def jwt_verifier(self) -> JwtVerifier | None:
+        """Keycloak access-token verifier; None (all protected routes 401) when not configured."""
         s = self.settings
-        if not (s.supabase_jwks_url and s.supabase_url):
+        if not s.keycloak_issuer_url:
             return None
-        return JwtVerifier(s.supabase_jwks_url, issuer=f"{s.supabase_url.rstrip('/')}/auth/v1")
+        issuer = s.keycloak_issuer_url.rstrip("/")
+        return JwtVerifier(
+            s.keycloak_jwks_url or f"{issuer}/protocol/openid-connect/certs",
+            issuer=issuer,
+            audience=s.keycloak_audience,
+            allowed_clients=s.keycloak_client_list,
+        )
+
+    @cached_property
+    def tenant_resolver(self) -> TenantResolver | None:
+        """Tenant + role from tenant_memberships (MT-2); None without a database (fail closed)."""
+        return TenantResolver(self.identity_repo) if self.db is not None else None
 
     @cached_property
     def decisions(self) -> DecisionService:
@@ -177,6 +192,15 @@ class Container:
     def database(self) -> Database:
         """The database, or ProviderUnavailable when it is not configured."""
         return self._require_db()
+
+    @cached_property
+    def agent_directory(self) -> DbAgentDirectory:
+        """Agent registry checks for every agent tool call (ADR-042)."""
+        return DbAgentDirectory(self._require_db())
+
+    @cached_property
+    def agent_registry(self) -> AgentRegistryRepository:
+        return AgentRegistryRepository(self._require_db())
 
     @cached_property
     def identity_repo(self) -> IdentityRepository:
@@ -308,7 +332,7 @@ class Container:
             ml_repo=MlRepository(self._require_db()),
             kb=self.knowledge,
         )
-        return build_registry(deps, self.recorder)
+        return build_registry(deps, self.recorder, self.agent_directory)
 
     async def mcp(self) -> McpGateway:
         """Connected MCP gateway over all six servers (in-process, or HTTP when

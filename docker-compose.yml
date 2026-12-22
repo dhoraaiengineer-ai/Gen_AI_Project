@@ -137,8 +137,9 @@ services:
     ports: ["127.0.0.1:16686:16686"]
 
   # ------------------------------------------------------------------ profile: app
-  # The existing application, now on the Supabase CLI database (reached via host.docker.internal).
-  # Sign-in still uses the old Supabase Auth project until Keycloak replaces it (Phases 4 and 16).
+  # The application on the Supabase CLI database (reached via host.docker.internal) with Keycloak
+  # sign-in (ADR-042): tokens carry iss http://127.0.0.1:8180/... while the containers fetch the
+  # signing keys through the keycloak service (KEYCLOAK_JWKS_URL below).
   migrate:
     <<: *readonly
     profiles: ["app"]
@@ -155,6 +156,11 @@ services:
       DATABASE_URL: ${COMPOSE_DATABASE_URL:-}
       REDIS_URL: redis://:${REDIS_PASSWORD}@redis:6379/0
       REDIS_ENABLED: "true"
+      # Governance services by their Compose names (127.0.0.1 inside a container is itself).
+      OPA_URL: http://opa:8181
+      VAULT_ADDR: http://vault:8200
+      KEYCLOAK_ISSUER_URL: http://127.0.0.1:8180/realms/auronexa  # token `iss` (fixed)
+      KEYCLOAK_JWKS_URL: http://keycloak:8080/realms/auronexa/protocol/openid-connect/certs
       MCP_TRANSPORT: http
       MCP_URL_TEMPLATE: http://mcp-{server}:{port}/mcp
       MCP_SERVICE_TOKEN: ${MCP_SERVICE_TOKEN:-}  # the MCP servers refuse to start without it
@@ -231,8 +237,7 @@ services:
     build:
       context: frontend
       args:
-        SUPABASE_URL: ${SUPABASE_URL:-}
-        SUPABASE_PUBLISHABLE_KEY: ${SUPABASE_PUBLISHABLE_KEY:-}
+        KEYCLOAK_ISSUER_URL: ${KEYCLOAK_ISSUER_URL:-http://127.0.0.1:8180/realms/auronexa}
         NEXT_PUBLIC_API_MODE: proxy
     environment:
       API_INTERNAL_URL: http://api:8020

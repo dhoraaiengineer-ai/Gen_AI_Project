@@ -164,6 +164,17 @@ class Settings(BaseSettings):
     keycloak_issuer_url: str | None = None  # e.g. http://127.0.0.1:8180/realms/auronexa
     vault_addr: str | None = None  # e.g. http://127.0.0.1:8200
 
+    # --- Keycloak identity (Phase 4, ADR-042). The only human identity provider.
+    keycloak_audience: str = "auronexa-api"
+    # Clients whose access tokens the API accepts (token `azp`).
+    keycloak_allowed_clients: str = "auronexa-web,auronexa-dev-cli"
+    # JWKS override for containers that reach Keycloak by an internal name (issuer stays fixed).
+    keycloak_jwks_url: str | None = None
+    # Bootstrap only (scripts.keycloak_bootstrap): never used by the running API.
+    keycloak_admin_user: str = "admin"
+    keycloak_admin_password: SecretStr | None = None
+    keycloak_demo_user_password: SecretStr | None = None
+
     # --- Redis / MCP / ML
     redis_url: str = "redis://127.0.0.1:6390/0"  # IPv4: Windows resolves localhost to ::1 first
     redis_enabled: bool = True  # False = in-process memory, limits and caches only
@@ -235,6 +246,7 @@ class Settings(BaseSettings):
         "otel_exporter_otlp_endpoint",
         "opa_url",
         "keycloak_issuer_url",
+        "keycloak_jwks_url",
         "vault_addr",
         mode="before",
     )
@@ -260,6 +272,8 @@ class Settings(BaseSettings):
         "aws_secret_access_key",
         "mcp_service_token",
         "metrics_token",
+        "keycloak_admin_password",
+        "keycloak_demo_user_password",
         mode="before",
     )
     @classmethod
@@ -286,6 +300,10 @@ class Settings(BaseSettings):
         if self.llm_provider and self.llm_model:
             return [ModelSpec.parse(f"{self.llm_provider}:{self.llm_model}")]
         return parse_chain(self.llm_agent_chain)
+
+    @property
+    def keycloak_client_list(self) -> frozenset[str]:
+        return frozenset(c.strip() for c in self.keycloak_allowed_clients.split(",") if c.strip())
 
     @property
     def cors_origin_list(self) -> list[str]:

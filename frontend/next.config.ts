@@ -3,10 +3,10 @@ import path from "node:path";
 import { loadEnvConfig } from "@next/env";
 import type { NextConfig } from "next";
 
-// One shared .env at the repo root (ADR-028). Only browser-safe values are exposed below:
-// the Supabase URL, the *publishable* key and the API URL. Secrets never reach the client.
-// forceReload: Next has already loaded (and cached) frontend/'s env by now; without it this call is
-// a silent no-op and the browser bundle ships without the Supabase settings.
+// One shared .env at the repo root (ADR-028). Only browser-safe, public values are exposed below:
+// the Keycloak issuer and public client id (ADR-042) and the API URL. Secrets never reach the
+// client. forceReload: Next has already loaded (and cached) frontend/'s env by now; without it this
+// call is a silent no-op and the browser bundle ships without these settings.
 loadEnvConfig(path.resolve(__dirname, ".."), process.env.NODE_ENV !== "production", undefined, true);
 
 const nextConfig: NextConfig = {
@@ -17,8 +17,8 @@ const nextConfig: NextConfig = {
   cacheComponents: false,
   partialPrefetching: false,
   env: {
-    NEXT_PUBLIC_SUPABASE_URL: process.env.SUPABASE_URL ?? "",
-    NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY: process.env.SUPABASE_PUBLISHABLE_KEY ?? "",
+    NEXT_PUBLIC_KEYCLOAK_ISSUER: process.env.KEYCLOAK_ISSUER_URL ?? "http://127.0.0.1:8180/realms/auronexa",
+    NEXT_PUBLIC_KEYCLOAK_CLIENT_ID: process.env.KEYCLOAK_WEB_CLIENT_ID ?? "auronexa-web",
     NEXT_PUBLIC_API_URL: process.env.NEXT_PUBLIC_API_URL ?? `http://127.0.0.1:${process.env.API_PORT ?? "8020"}`,
     // proxy (default) | direct | mock — see lib/config.ts
     NEXT_PUBLIC_API_MODE: process.env.NEXT_PUBLIC_API_MODE ?? "proxy",
