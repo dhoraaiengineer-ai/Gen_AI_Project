@@ -347,7 +347,7 @@ ROUTE_ALLOWED = {
 
 
 def test_routes_are_thin_views() -> None:
-    """MVP (ADR-025): routes import presenters, schemas and auth only â€” no domain logic."""
+    """MVP (ADR-025): routes import presenters, schemas and auth only — no domain logic."""
     violations = [
         f"{_rel(p)}:{line} imports {mod}"
         for p in _py_files(SRC / "api" / "routes")

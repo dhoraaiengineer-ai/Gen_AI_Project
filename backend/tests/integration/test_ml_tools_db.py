@@ -29,6 +29,8 @@ from src.tools.deps import ToolDeps
 from src.tools.registry import ToolRegistry
 
 URL = os.environ.get("TEST_DATABASE_URL")
+# Repositories run as the least-privilege application role when available (ADR-044).
+APP_URL = os.environ.get("TEST_APP_DATABASE_URL") or URL
 MODELS = REPO_ROOT / "models"
 pytestmark = [
     pytest.mark.skipif(not URL, reason="TEST_DATABASE_URL not set"),
@@ -40,7 +42,7 @@ TENANT = str(DEMO_TENANT_ID)
 @pytest.fixture
 async def db() -> AsyncIterator[Database]:
     assert URL
-    database = Database.from_url(URL)
+    database = Database.from_url(APP_URL)
     yield database
     await database.dispose()
 

@@ -1,9 +1,9 @@
-"""Provision the local Keycloak realm and demo identities â€” idempotent (ADR-042).
+"""Provision the local Keycloak realm and demo identities — idempotent (ADR-042).
 
 1. Creates or updates realm ``auronexa`` from ``infrastructure/keycloak/realm-auronexa.json``
    (clients, PKCE, token lifetimes, brute-force protection; no secrets in the file).
 2. Creates or updates the demo users with KEYCLOAK_DEMO_USER_PASSWORD (from .env, never printed).
-3. Links each Keycloak subject to an app identity and its tenant membership(s) in the database â€”
+3. Links each Keycloak subject to an app identity and its tenant membership(s) in the database —
    the server-side source of truth for tenant access (MT-2). Token claims grant nothing.
 
 Uses the bootstrap admin (KEYCLOAK_ADMIN_USER / KEYCLOAK_ADMIN_PASSWORD). Local stack only.
@@ -162,7 +162,7 @@ def main() -> int:
             print(f"  user {email:36} {roles}")
     if sys.platform == "win32":  # async psycopg cannot use the Proactor loop
         asyncio.set_event_loop_policy(asyncio.WindowsSelectorEventLoopPolicy())  # type: ignore[attr-defined,unused-ignore]
-    asyncio.run(_link(s.session_database_url, issuer, linked))
+    asyncio.run(_link(s.admin_database_url, issuer, linked))
     print(
         f"{len(linked)} identities linked to tenant memberships; password = KEYCLOAK_DEMO_USER_PASSWORD"
     )

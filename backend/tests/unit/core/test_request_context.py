@@ -68,3 +68,16 @@ def test_incomplete_or_untyped_context_is_rejected(overrides: dict[str, object])
 
 def test_has_role() -> None:
     assert _ctx().has_role("analyst") and not _ctx().has_role("admin")
+
+
+def test_rls_scope_hook_only_touches_the_applications_sessions() -> None:
+    """Regression (Phase 6): the hook was on the global Session class and ran set_config on
+    MLflow's SQLite sessions in the same process."""
+    from sqlalchemy import create_engine, text  # noqa: PLC0415
+    from sqlalchemy.orm import Session  # noqa: PLC0415
+
+    import src.db.session  # noqa: F401, PLC0415 - registers the hooks
+
+    engine = create_engine("sqlite://")
+    with Session(engine) as session:  # a foreign session in the same process
+        assert session.execute(text("SELECT 1")).scalar() == 1

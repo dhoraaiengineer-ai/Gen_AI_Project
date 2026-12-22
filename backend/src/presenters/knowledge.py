@@ -7,11 +7,12 @@ from datetime import date
 from typing import Any
 
 from src.container import Container
-from src.core.errors import ValidationFailed
+from src.core.errors import NotFound, ValidationFailed
+from src.policies.pdp import Resource
 from src.rag.types import DocumentMeta
 from src.schemas.views import RagQueryRequest
 from src.security.audit import AuditEvent
-from src.security.auth import Principal
+from src.security.auth import Principal, authorize
 
 DOC_TYPES = frozenset(
     {"filing", "statement", "research", "news", "policy", "regulation", "internal"}
@@ -70,6 +71,13 @@ class KnowledgePresenter:
             raise ValidationFailed("empty file")
         if len(data) > MAX_UPLOAD_BYTES:
             raise ValidationFailed("file is larger than 20 MB")
+        # ABAC (ADR-044): nobody may assign a classification they are not cleared to read.
+        await authorize(
+            self.container,
+            principal,
+            "documents:write",
+            Resource("document", None, principal.tenant_id, {"classification": classification}),
+        )
         meta = DocumentMeta(
             doc_type=doc_type,
             classification=classification,
@@ -97,6 +105,18 @@ class KnowledgePresenter:
 
     async def delete(self, principal: Principal, document_id: str) -> dict[str, Any]:
         kb = self.container.knowledge
+        classification = await kb.repo.document_classification(document_id)
+        if classification is None:  # unknown, malformed or another tenant's id: same answer
+            raise NotFound("document not found")
+        # ABAC: deleting needs the clearance the document's classification requires.
+        await authorize(
+            self.container,
+            principal,
+            "documents:write",
+            Resource(
+                "document", document_id, principal.tenant_id, {"classification": classification}
+            ),
+        )
         source = await kb.repo.delete_document(document_id)
         s = self.container.settings
         model = f"{s.embedding_provider}:{s.embedding_model}"

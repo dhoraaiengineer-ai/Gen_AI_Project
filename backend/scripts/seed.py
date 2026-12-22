@@ -19,7 +19,7 @@ def main() -> None:
     parser.add_argument("--url", help="override the database URL (default: session pooler)")
     args = parser.parse_args()
     configure_logging("INFO")
-    report = seed(args.url or get_settings().session_database_url, force=args.force)
+    report = seed(args.url or get_settings().admin_database_url, force=args.force)
     print(json.dumps(report, indent=2, default=str))
 
 

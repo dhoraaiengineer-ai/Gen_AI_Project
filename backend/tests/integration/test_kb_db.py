@@ -26,6 +26,8 @@ from src.rag.retrieval import HybridRetriever
 from src.rag.service import KnowledgeService
 
 URL = os.environ.get("TEST_DATABASE_URL")
+# Repositories run as the least-privilege application role when available (ADR-044).
+APP_URL = os.environ.get("TEST_APP_DATABASE_URL") or URL
 pytestmark = pytest.mark.skipif(not URL, reason="TEST_DATABASE_URL not set")
 MANIFEST = json.loads((REPO_ROOT / "knowledge" / "manifest.json").read_text(encoding="utf-8"))
 GOLDEN = json.loads((REPO_ROOT / "knowledge" / "golden_qa.json").read_text(encoding="utf-8"))
@@ -58,7 +60,7 @@ class NoOcr:
 @pytest.fixture
 async def kb() -> AsyncIterator[tuple[KnowledgeService, CountingEmbeddings]]:
     assert URL
-    db = Database.from_url(URL)
+    db = Database.from_url(APP_URL)
     repo = KnowledgeRepository(db)
     emb = CountingEmbeddings()
     service = KnowledgeService(

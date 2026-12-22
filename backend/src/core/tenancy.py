@@ -52,3 +52,34 @@ def tenant_scope(tenant_id: uuid.UUID | str) -> Iterator[uuid.UUID]:
         yield uuid.UUID(str(tenant_id))
     finally:
         reset_tenant(token)
+
+
+# ---------------------------------------------------------------- identity scope (ADR-044)
+# Database RLS lets the application role see an identity or a user's own memberships only while
+# that identity is being resolved. These values are set only by the authentication layer.
+
+_db_identity: ContextVar[tuple[str, str] | None] = ContextVar("db_identity", default=None)
+_db_user: ContextVar[uuid.UUID | None] = ContextVar("db_user", default=None)
+
+
+def db_scope() -> tuple[uuid.UUID | None, uuid.UUID | None, tuple[str, str] | None]:
+    """(tenant, user, (issuer, subject)) for the database session settings."""
+    return _current_tenant.get(), _db_user.get(), _db_identity.get()
+
+
+@contextmanager
+def identity_scope(issuer: str, subject: str) -> Iterator[None]:
+    token = _db_identity.set((issuer, subject))
+    try:
+        yield
+    finally:
+        _db_identity.reset(token)
+
+
+@contextmanager
+def user_scope(user_id: uuid.UUID | str) -> Iterator[None]:
+    token = _db_user.set(uuid.UUID(str(user_id)))
+    try:
+        yield
+    finally:
+        _db_user.reset(token)

@@ -15,10 +15,10 @@ from src.db.migrate import apply
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--url", help="database URL (default: session database URL from settings)")
+    parser.add_argument("--url", help="database URL (default: DATABASE_ADMIN_URL from settings)")
     args = parser.parse_args()
     configure_logging("INFO")
-    applied = apply(args.url or get_settings().session_database_url)
+    applied = apply(args.url or get_settings().admin_database_url)
     print(f"applied {len(applied)} migration(s): {', '.join(applied) or 'none pending'}")
 
 

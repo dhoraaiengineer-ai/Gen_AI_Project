@@ -19,6 +19,8 @@ from src.data.repositories.identity import IdentityRepository
 from src.db.session import Database
 
 URL = os.environ.get("TEST_DATABASE_URL")
+# Repositories run as the least-privilege application role when available (ADR-044).
+APP_URL = os.environ.get("TEST_APP_DATABASE_URL") or URL
 pytestmark = pytest.mark.skipif(not URL, reason="TEST_DATABASE_URL not set")
 
 ISSUER = "http://127.0.0.1:8180/realms/test"
@@ -35,7 +37,7 @@ def sql() -> Iterator[psycopg.Connection[Any]]:
 @pytest.fixture
 async def repo() -> AsyncIterator[IdentityRepository]:
     assert URL
-    db = Database.from_url(URL)
+    db = Database.from_url(APP_URL)
     try:
         yield IdentityRepository(db)
     finally:

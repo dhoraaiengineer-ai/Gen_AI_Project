@@ -22,7 +22,7 @@ from src.db.session import Database, use_selector_event_loop_on_windows
 
 
 async def run(args: argparse.Namespace) -> int:
-    db = Database.from_url(get_settings().session_database_url, pool_size=1)
+    db = Database.from_url(get_settings().admin_database_url, pool_size=1)
     repo = AgentRegistryRepository(db)
     try:
         if args.command == "list":

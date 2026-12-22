@@ -91,6 +91,16 @@ class KnowledgeRepository:
             rows = await session.scalars(select(Document).order_by(Document.source))
             return [_stored(r) for r in rows]
 
+    async def document_classification(self, document_id: str) -> str | None:
+        """The classification of one of the current tenant's documents; None if not found."""
+        try:
+            did = uuid.UUID(document_id)
+        except ValueError:
+            return None
+        async with self.db.sessions() as session:
+            value = await session.scalar(select(Document.classification).where(Document.id == did))
+        return str(value) if value is not None else None
+
     async def delete_document(self, document_id: str) -> str:
         """Delete a document and its chunks (cascade); returns its source name."""
         try:

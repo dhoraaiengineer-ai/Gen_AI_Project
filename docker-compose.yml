@@ -26,6 +26,33 @@ x-readonly: &readonly
   read_only: true
   tmpfs: ["/tmp"]
 
+# Environment shared by the application containers (app profile).
+x-backend-env: &backend-env
+  APP_ENV: ${COMPOSE_APP_ENV:-local}
+  LOG_FORMAT: json
+  # Least-privilege application role on the Supabase CLI database (ADR-044), e.g.
+  # postgresql+psycopg://auronexa_app:<DB_APP_PASSWORD>@host.docker.internal:54322/postgres
+  DATABASE_URL: ${COMPOSE_DATABASE_URL:-}
+  # Admin/bootstrap secrets from .env never reach the application containers.
+  DATABASE_ADMIN_URL: ""
+  DB_APP_PASSWORD: ""
+  KEYCLOAK_ADMIN_PASSWORD: ""
+  KEYCLOAK_DEMO_USER_PASSWORD: ""
+  VAULT_DEV_ROOT_TOKEN: ""
+  GRAFANA_ADMIN_PASSWORD: ""
+  REDIS_URL: redis://:${REDIS_PASSWORD}@redis:6379/0
+  REDIS_ENABLED: "true"
+  # Governance services by their Compose names (127.0.0.1 inside a container is itself).
+  OPA_URL: http://opa:8181
+  VAULT_ADDR: http://vault:8200
+  KEYCLOAK_ISSUER_URL: http://127.0.0.1:8180/realms/auronexa  # token `iss` (fixed)
+  KEYCLOAK_JWKS_URL: http://keycloak:8080/realms/auronexa/protocol/openid-connect/certs
+  MCP_TRANSPORT: http
+  MCP_URL_TEMPLATE: http://mcp-{server}:{port}/mcp
+  MCP_SERVICE_TOKEN: ${MCP_SERVICE_TOKEN:-}  # the MCP servers refuse to start without it
+  MLFLOW_URL: sqlite:///mlruns/mlflow.db
+  OTEL_EXPORTER_OTLP_ENDPOINT: ${COMPOSE_OTEL_ENDPOINT:-}
+
 services:
   # ------------------------------------------------------------------ identity (Phase 4 configures)
   keycloak:
@@ -148,24 +175,10 @@ services:
       context: .
       dockerfile: backend/Dockerfile
     env_file: [.env]
-    environment: &backend-env
-      APP_ENV: ${COMPOSE_APP_ENV:-local}
-      LOG_FORMAT: json
-      # Supabase CLI database from inside Docker, e.g.
-      # postgresql+psycopg://postgres:<password>@host.docker.internal:54322/postgres
-      DATABASE_URL: ${COMPOSE_DATABASE_URL:-}
-      REDIS_URL: redis://:${REDIS_PASSWORD}@redis:6379/0
-      REDIS_ENABLED: "true"
-      # Governance services by their Compose names (127.0.0.1 inside a container is itself).
-      OPA_URL: http://opa:8181
-      VAULT_ADDR: http://vault:8200
-      KEYCLOAK_ISSUER_URL: http://127.0.0.1:8180/realms/auronexa  # token `iss` (fixed)
-      KEYCLOAK_JWKS_URL: http://keycloak:8080/realms/auronexa/protocol/openid-connect/certs
-      MCP_TRANSPORT: http
-      MCP_URL_TEMPLATE: http://mcp-{server}:{port}/mcp
-      MCP_SERVICE_TOKEN: ${MCP_SERVICE_TOKEN:-}  # the MCP servers refuse to start without it
-      MLFLOW_URL: sqlite:///mlruns/mlflow.db
-      OTEL_EXPORTER_OTLP_ENDPOINT: ${COMPOSE_OTEL_ENDPOINT:-}
+    # Only the migration job gets the admin connection (migrations + seed).
+    environment:
+      <<: *backend-env
+      DATABASE_ADMIN_URL: ${COMPOSE_DATABASE_ADMIN_URL:-}
     extra_hosts: ["host.docker.internal:host-gateway"]
     command: >
       sh -c "python -m scripts.apply_migrations &&

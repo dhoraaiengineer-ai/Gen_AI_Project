@@ -114,6 +114,40 @@ test_privileged_looking_claims_grant_nothing if {
 	not authz.allow with input as inp
 }
 
+# ------------------------------------------------------------------ documents (ABAC)
+
+doc(role, classification) := object.union(
+	base(role, "documents:write"),
+	{"resource": {"type": "document", "id": "d-1", "tenant_id": nw, "classification": classification}},
+)
+
+test_analyst_may_write_internal_documents if {
+	authz.allow with input as doc("analyst", "internal")
+}
+
+test_analyst_may_not_write_confidential_documents if {
+	not authz.allow with input as doc("analyst", "confidential")
+	"classification confidential requires documents:read_restricted" in authz.decision.reasons with input as doc("analyst", "confidential")
+}
+
+test_analyst_may_not_write_restricted_documents if {
+	not authz.allow with input as doc("analyst", "restricted")
+}
+
+test_compliance_may_write_confidential_documents if {
+	authz.allow with input as doc("compliance_officer", "confidential")
+}
+
+test_unknown_classification_is_denied if {
+	not authz.allow with input as doc("compliance_officer", "top-secret")
+	"unknown document classification" in authz.decision.reasons with input as doc("compliance_officer", "top-secret")
+}
+
+test_document_of_another_tenant_is_denied if {
+	inp := object.union(doc("compliance_officer", "internal"), {"resource": {"tenant_id": ct}})
+	not authz.allow with input as inp
+}
+
 # ------------------------------------------------------------------ decision shape
 
 test_decision_carries_policy_version_and_reasons if {

@@ -38,6 +38,10 @@ def _cases() -> list[dict[str, Any]]:
         decision_input(action="risk:analyze", tenant_id=NW, roles=["risk_manager", "viewer"]),
         {"subject": {"tenant_id": NW, "roles": ["analyst"]}, "action": "agents:run",
          "tenant": {"id": CT, "status": "active"}},
+        # documents (ABAC): every role × classification, plus unknown/missing classification
+        *[decision_input(action="documents:write", tenant_id=NW, roles=[r], tenant_status="active",
+                         resource=Resource("document", "d-1", NW, {"classification": c}))
+          for r in ROLES for c in ("public", "internal", "restricted", "confidential", "x", None)],
         # null/empty/non-string tenants and actions (the bug this test first caught)
         {"subject": {"tenant_id": "", "roles": ["analyst"]}, "action": "agents:run"},
         {"subject": {"tenant_id": True, "roles": ["analyst"]}, "action": "agents:run"},

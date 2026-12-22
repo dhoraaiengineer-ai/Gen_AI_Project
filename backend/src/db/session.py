@@ -13,6 +13,7 @@ import sys
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from dataclasses import dataclass
+from typing import Any
 
 from sqlalchemy import event, text
 from sqlalchemy.ext.asyncio import (
@@ -24,7 +25,7 @@ from sqlalchemy.ext.asyncio import (
 from sqlalchemy.orm import ORMExecuteState, Session, with_loader_criteria
 
 from src.core.errors import Forbidden
-from src.core.tenancy import current_tenant
+from src.core.tenancy import current_tenant, db_scope
 from src.db.base import TenantScoped
 
 logger = logging.getLogger(__name__)
@@ -48,6 +49,41 @@ def _apply_tenant_filter(state: ORMExecuteState) -> None:
         with_loader_criteria(
             TenantScoped, lambda cls: cls.tenant_id == tenant, include_aliases=True
         )
+    )
+
+
+_SCOPE_SQL = text(
+    "SELECT set_config('app.tenant_id', :tenant, true), set_config('app.user_id', :user, true), "
+    "set_config('app.idp_issuer', :issuer, true), set_config('app.idp_subject', :subject, true)"
+)
+
+
+class AppSession(Session):
+    """The application's sessions. Only these carry the RLS scope; other libraries in the same
+    process that use SQLAlchemy (e.g. MLflow's SQLite store) are left untouched."""
+
+
+@event.listens_for(AppSession, "after_begin")
+def _set_db_scope(session: Session, transaction: object, connection: Any) -> None:
+    """Stamp the trusted request scope on the transaction for RLS (ADR-044).
+
+    ``set_config(..., true)`` is transaction-local: the values vanish at COMMIT/ROLLBACK, so a
+    pooled connection never carries one request's scope into another. Unset values are ''
+    (the policies treat them as "no scope" and match nothing).
+    """
+    del session, transaction
+    if connection.dialect.name != "postgresql":
+        return
+    tenant, user, identity = db_scope()
+    issuer, subject = identity or ("", "")
+    connection.execute(
+        _SCOPE_SQL,
+        {
+            "tenant": str(tenant) if tenant else "",
+            "user": str(user) if user else "",
+            "issuer": issuer,
+            "subject": subject,
+        },
     )
 
 
@@ -96,7 +132,8 @@ class Database:
     @classmethod
     def from_url(cls, url: str, *, pool_size: int = 5) -> Database:
         engine = create_engine(url, pool_size=pool_size)
-        return cls(engine=engine, sessions=async_sessionmaker(engine, expire_on_commit=False))
+        sessions = async_sessionmaker(engine, expire_on_commit=False, sync_session_class=AppSession)
+        return cls(engine=engine, sessions=sessions)
 
     @asynccontextmanager
     async def session(self) -> AsyncIterator[AsyncSession]:

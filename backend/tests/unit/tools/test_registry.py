@@ -185,7 +185,7 @@ def test_tool_context_meta_round_trip() -> None:
     assert ToolContext.from_meta(original.to_meta()) == original
     assert (
         ToolContext.from_meta({"role": "superuser"}).role is Role.VIEWER
-    )  # unknown role â†’ least privilege
+    )  # unknown role → least privilege
 
 
 # ------------------------------------------------------------------ agent registry (ADR-042)

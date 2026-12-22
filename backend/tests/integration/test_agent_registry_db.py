@@ -16,6 +16,8 @@ from src.db.session import Database
 from src.tools.permissions import AGENT_TOOLS
 
 URL = os.environ.get("TEST_DATABASE_URL")
+# Repositories run as the least-privilege application role when available (ADR-044).
+APP_URL = os.environ.get("TEST_APP_DATABASE_URL") or URL
 pytestmark = pytest.mark.skipif(not URL, reason="TEST_DATABASE_URL not set")
 
 NW, CT = str(DEMO_TENANT_ID), str(SECOND_TENANT_ID)
@@ -30,6 +32,18 @@ def sql() -> Iterator[psycopg.Connection[Any]]:
 
 @pytest.fixture
 async def db() -> AsyncIterator[Database]:
+    """What the API uses to read the registry (application role)."""
+    assert URL
+    database = Database.from_url(APP_URL)
+    try:
+        yield database
+    finally:
+        await database.dispose()
+
+
+@pytest.fixture
+async def admin_db() -> AsyncIterator[Database]:
+    """What the operator kill switch uses (admin role): the application cannot change agents."""
     assert URL
     database = Database.from_url(URL)
     try:
@@ -67,8 +81,8 @@ async def test_unregistered_or_ungranted_is_denied(
     assert denial is not None and reason in denial
 
 
-async def test_kill_switch_suspends_then_restores(db: Database) -> None:
-    repo, directory = AgentRegistryRepository(db), DbAgentDirectory(db, ttl_seconds=0)
+async def test_kill_switch_suspends_then_restores(db: Database, admin_db: Database) -> None:
+    repo, directory = AgentRegistryRepository(admin_db), DbAgentDirectory(db, ttl_seconds=0)
     assert await repo.set_platform_status("market", "suspended", "test: kill switch")
     try:
         denial = await directory.check("market", NW, "get_stock_price")
@@ -79,9 +93,9 @@ async def test_kill_switch_suspends_then_restores(db: Database) -> None:
     assert await directory.check("market", NW, "get_stock_price") is None
 
 
-async def test_status_change_requires_a_reason(db: Database) -> None:
+async def test_status_change_requires_a_reason(admin_db: Database) -> None:
     with pytest.raises(ValueError, match="reason"):
-        await AgentRegistryRepository(db).set_platform_status("market", "suspended", " ")
+        await AgentRegistryRepository(admin_db).set_platform_status("market", "suspended", " ")
 
 
 async def test_expired_registration_is_denied(db: Database, sql: psycopg.Connection[Any]) -> None:
@@ -110,6 +124,27 @@ async def test_tenant_override_stays_inside_its_tenant(
         assert await directory.check("research", NW, "search_documents") is None
         visible = {a["scope"] for a in await AgentRegistryRepository(db).list_visible(NW)}
         assert visible == {"platform"}  # Northwind never sees Contoso's agent records
+        own = {a["scope"] for a in await AgentRegistryRepository(db).list_visible(CT)}
+        assert own == {"platform", "tenant"}
+    finally:
+        sql.execute("DELETE FROM agents WHERE key = 'research' AND tenant_id = %s", (CT,))
+
+
+async def test_cached_view_of_one_tenant_never_answers_for_another(
+    db: Database, sql: psycopg.Connection[Any]
+) -> None:
+    """Regression: the cache was keyed by agent only, so Northwind's view (no Contoso override
+    visible under RLS) could answer Contoso's check for the whole cache window."""
+    sql.execute(
+        "INSERT INTO agents (key, tenant_id, scope, display_name, purpose, owner, status, "
+        "risk_level, allowed_tools) VALUES ('research', %s, 'tenant', 'Contoso research', "
+        "'tenant override', 'contoso-admin', 'suspended', 'low', '{search_documents}')",
+        (CT,),
+    )
+    try:
+        directory = DbAgentDirectory(db, ttl_seconds=300)  # long cache on purpose
+        assert await directory.check("research", NW, "search_documents") is None
+        assert "suspended" in (await directory.check("research", CT, "search_documents") or "")
     finally:
         sql.execute("DELETE FROM agents WHERE key = 'research' AND tenant_id = %s", (CT,))
 

@@ -13,12 +13,14 @@ from src.db.session import Database
 from src.security.audit import AuditEvent, AuditService
 
 URL = os.environ.get("TEST_DATABASE_URL")
+# Repositories run as the least-privilege application role when available (ADR-044).
+APP_URL = os.environ.get("TEST_APP_DATABASE_URL") or URL
 pytestmark = pytest.mark.skipif(not URL, reason="TEST_DATABASE_URL not set")
 
 
 async def test_audit_rows_are_tenant_scoped_and_redacted() -> None:
     assert URL
-    db = Database.from_url(URL)
+    db = Database.from_url(APP_URL)
     repo = AuditRepository(db)
     request_id = f"req_{uuid.uuid4().hex[:12]}"
     try:

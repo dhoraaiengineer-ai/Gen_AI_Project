@@ -158,6 +158,11 @@ class Settings(BaseSettings):
     db_name: str = "postgres"
     db_port_transaction: int = 6543
     db_port_session: int = 5432
+    # Admin connection for migrations, seeding and operator scripts (ADR-044). The API itself
+    # uses DATABASE_URL, which should be the least-privilege application role (auronexa_app).
+    database_admin_url: SecretStr | None = None
+    # Password `scripts.db_roles` sets for the auronexa_app login (local; Vault in Phase 7).
+    db_app_password: SecretStr | None = None
 
     # --- governance services (Phase 2 local stack). Set → readiness requires them (fail closed).
     opa_url: str | None = None  # e.g. http://127.0.0.1:8181
@@ -274,6 +279,8 @@ class Settings(BaseSettings):
         "metrics_token",
         "keycloak_admin_password",
         "keycloak_demo_user_password",
+        "database_admin_url",
+        "db_app_password",
         mode="before",
     )
     @classmethod
@@ -349,6 +356,13 @@ class Settings(BaseSettings):
     def session_database_url(self) -> str:
         """Session pooler (5432) for migrations, seeding and the LangGraph checkpointer."""
         return self._db_url(self.db_port_session)
+
+    @property
+    def admin_database_url(self) -> str:
+        """Migrations, seeding, bootstrap and operator scripts: the admin role if configured."""
+        if self.database_admin_url is not None:
+            return self.database_admin_url.get_secret_value()
+        return self.session_database_url
 
     @property
     def database_configured(self) -> bool:

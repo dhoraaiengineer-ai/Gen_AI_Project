@@ -40,11 +40,14 @@ DEFAULT_ROLE_PERMISSIONS: dict[Role, frozenset[str]] = {
 
 APPROVER_ROLES = frozenset(Role(r) for r in _DATA["approver_roles"])
 
-# Document classifications each role may read (mandatory RAG filter).
-_RESTRICTED = str(_DATA["restricted_document_permission"])
+# Document classification → permission it requires (None = any role with access to documents).
+CLASSIFICATIONS: dict[str, str | None] = {
+    name: spec.get("requires") for name, spec in _DATA["classifications"].items()
+}
+
+# Document classifications each role may read (mandatory SQL filter before retrieval).
 CLASSIFICATION_ACCESS: dict[Role, frozenset[str]] = {
-    role: frozenset({"public", "internal"})
-    | (frozenset({"restricted", "confidential"}) if _RESTRICTED in perms else frozenset())
+    role: frozenset(c for c, required in CLASSIFICATIONS.items() if required in (None, *perms))
     for role, perms in DEFAULT_ROLE_PERMISSIONS.items()
 }
 

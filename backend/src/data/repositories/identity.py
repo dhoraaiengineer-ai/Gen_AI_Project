@@ -18,6 +18,7 @@ from typing import Any
 from sqlalchemy import func, select
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 
+from src.core.tenancy import identity_scope, tenant_scope, user_scope
 from src.db.models import AppUser, Tenant, TenantMembership, TenantSettings
 from src.db.session import Database
 
@@ -72,8 +73,10 @@ class IdentityRepository:
 
     async def find_identity(self, issuer: str, subject: str) -> Identity | None:
         stmt = select(AppUser).where(AppUser.idp_issuer == issuer, AppUser.idp_subject == subject)
-        async with self.db.sessions() as session:
-            row = await session.scalar(stmt)
+        # RLS (ADR-044): the application role sees only the identity being resolved.
+        with identity_scope(issuer, subject):
+            async with self.db.sessions() as session:
+                row = await session.scalar(stmt)
         if row is None:
             return None
         return Identity(str(row.id), row.idp_issuer, row.idp_subject, row.email, row.status)
@@ -90,8 +93,9 @@ class IdentityRepository:
             .where(TenantMembership.user_id == uid, AppUser.status == ACTIVE)
             .order_by(Tenant.slug)
         )
-        async with self.db.sessions() as session:
-            rows = (await session.execute(stmt)).all()
+        with user_scope(uid):  # RLS: own memberships and the tenants they belong to only
+            async with self.db.sessions() as session:
+                rows = (await session.execute(stmt)).all()
         found = [_membership(m, t) for m, t in rows]
         return sorted(found, key=lambda m: not m.usable)
 
@@ -112,8 +116,9 @@ class IdentityRepository:
                 AppUser.status == ACTIVE,
             )
         )
-        async with self.db.sessions() as session:
-            row = (await session.execute(stmt)).first()
+        with user_scope(uid):
+            async with self.db.sessions() as session:
+                row = (await session.execute(stmt)).first()
         return _membership(row[0], row[1]) if row else None
 
     # ------------------------------------------------------------------ provisioning (bootstrap)
@@ -152,8 +157,9 @@ class IdentityRepository:
         tid = _uuid(tenant_id)
         row = None
         if tid is not None:
-            async with self.db.sessions() as session:
-                row = await session.get(TenantSettings, tid)
+            with tenant_scope(tid):  # RLS: tenant_settings is tenant-isolated
+                async with self.db.sessions() as session:
+                    row = await session.get(TenantSettings, tid)
         if row is None:
             return TenantPolicy(str(tenant_id), {}, {}, {})
         return TenantPolicy(

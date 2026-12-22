@@ -126,8 +126,25 @@ class EmbeddedPdp:
         owner = resource.get("tenant_id")
         if owner is not None and owner != subject.get("tenant_id"):
             deny.add("resource belongs to another tenant")
+        if resource.get("type") == "document":
+            deny |= self._document_denials(resource, subject_roles)
         return PolicyDecision(
             allow=permitted and not deny,
             reasons=tuple(sorted(deny)),
             policy_version=str(self.data.get("policy_version", "")),
         )
+
+    def _document_denials(self, resource: dict[str, Any], subject_roles: Any) -> set[str]:
+        classifications: dict[str, Any] = self.data.get("classifications", {})
+        classification = resource.get("classification")
+        if not isinstance(classification, str) or classification not in classifications:
+            return {"unknown document classification"}
+        required = classifications[classification].get("requires")
+        roles: dict[str, Any] = self.data["roles"]
+        granted = isinstance(subject_roles, list) and any(
+            isinstance(role, str) and required in roles.get(role, {}).get("permissions", [])
+            for role in subject_roles
+        )
+        if required is None or granted:
+            return set()
+        return {f"classification {classification} requires {required}"}

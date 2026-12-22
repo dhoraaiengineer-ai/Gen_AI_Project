@@ -86,3 +86,25 @@ deny contains "resource belongs to another tenant" if {
 	input.resource.tenant_id != null
 	input.resource.tenant_id != input.subject.tenant_id
 }
+
+# ------------------------------------------------------------------ documents (ABAC)
+# Any action on a document (upload, delete, read) also needs the permission its classification
+# requires: nobody may write, delete or assign a classification they are not cleared to read.
+
+role_grants(permission) if {
+	some role in input.subject.roles
+	permission in data.auronexa.roles[role].permissions
+}
+
+deny contains "unknown document classification" if {
+	input.resource.type == "document"
+	not data.auronexa.classifications[input.resource.classification]
+}
+
+deny contains msg if {
+	input.resource.type == "document"
+	required := data.auronexa.classifications[input.resource.classification].requires
+	required != null
+	not role_grants(required)
+	msg := sprintf("classification %s requires %s", [input.resource.classification, required])
+}

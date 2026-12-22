@@ -7,8 +7,9 @@ from typing import Any
 
 import pytest
 
+from src.core.domain import Role
 from src.policies.pdp import EmbeddedPdp, PolicyDecision, Resource, decision_input
-from src.security.rbac import POLICY_VERSION, load_policy_data
+from src.security.rbac import CLASSIFICATION_ACCESS, POLICY_VERSION, load_policy_data
 
 NW = "0b6d0f0e-7a3c-4d7e-9a51-2f9c6d0e1a01"
 CT = "0b6d0f0e-7a3c-4d7e-9a51-2f9c6d0e1a02"
@@ -92,3 +93,42 @@ def test_decision_input_shapes() -> None:
     assert inp["tenant"] == {"id": NW, "status": "active"}
     assert inp["resource"]["tenant_id"] is None and inp["agent"] == {"key": "risk"}
     assert "tenant" not in decision_input(action="x:y", tenant_id=NW, roles=[])
+
+
+# ---------------------------------------------------------------- documents (ABAC, ADR-044)
+
+
+def _doc(role: str, classification: Any, tenant: str = NW) -> dict[str, Any]:
+    resource = Resource("document", "d-1", tenant, {"classification": classification})
+    return _inp(role, "documents:write", tenant_status="active", resource=resource)
+
+
+@pytest.mark.parametrize(
+    ("role", "classification", "allowed"),
+    [
+        ("analyst", "public", True),
+        ("analyst", "internal", True),
+        ("analyst", "restricted", False),
+        ("analyst", "confidential", False),
+        ("compliance_officer", "confidential", True),
+        ("compliance_officer", "top-secret", False),
+        ("compliance_officer", None, False),
+    ],
+)
+def test_document_classification_rules(role: str, classification: Any, allowed: bool) -> None:
+    assert PDP.evaluate(_doc(role, classification)).allow is allowed
+
+
+def test_document_denial_explains_the_clearance() -> None:
+    decision = PDP.evaluate(_doc("analyst", "confidential"))
+    assert "classification confidential requires documents:read_restricted" in decision.reasons
+
+
+def test_classification_filter_derives_from_the_same_rules() -> None:
+    assert CLASSIFICATION_ACCESS[Role.ANALYST] == {"public", "internal"}
+    assert CLASSIFICATION_ACCESS[Role.COMPLIANCE_OFFICER] == {
+        "public",
+        "internal",
+        "restricted",
+        "confidential",
+    }

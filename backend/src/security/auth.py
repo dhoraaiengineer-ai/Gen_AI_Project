@@ -36,7 +36,7 @@ from src.core.errors import Forbidden, PolicyUnavailable, TenantSelectionRequire
 from src.core.metrics import AUTH_FAILURES
 from src.core.request_context import RequestContext, bound_context
 from src.core.tenancy import reset_tenant, set_tenant
-from src.policies.pdp import PolicyDecisionPoint, decision_input
+from src.policies.pdp import PolicyDecisionPoint, Resource, decision_input
 from src.security.audit import AuditEvent
 from src.security.rbac import has_permission
 
@@ -271,6 +271,29 @@ def require_permission(*permissions: str) -> Callable[..., Any]:
 
     dependency.required_role = permissions  # type: ignore[attr-defined]
     return dependency
+
+
+async def authorize(
+    container: Any, principal: Principal, action: str, resource: Resource | None = None
+) -> None:
+    """Resource-level PEP (ADR-043/044): ask the PDP about ``action`` on ``resource`` (e.g. a
+    document and its classification). Raises Forbidden (audited) or PolicyUnavailable."""
+    pdp: PolicyDecisionPoint | None = getattr(container, "pdp", None)
+    if pdp is None:
+        raise PolicyUnavailable("policy decision point is not configured")
+    decision = await pdp.decide(
+        decision_input(
+            action=action,
+            tenant_id=principal.tenant_id,
+            roles=[principal.role.value],
+            user_id=principal.user_id,
+            tenant_status="active",
+            resource=resource,
+        )
+    )
+    if not decision.allow:
+        await _audit_denial(container, principal, (action,), decision)
+        raise Forbidden("; ".join(decision.reasons) or "not allowed")
 
 
 async def _audit_denial(

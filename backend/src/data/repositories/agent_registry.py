@@ -17,6 +17,7 @@ from typing import Any
 
 from sqlalchemy import or_, select, update
 
+from src.core.tenancy import tenant_scope
 from src.db.models import AgentRecord
 from src.db.session import Database
 
@@ -38,15 +39,21 @@ class DbAgentDirectory:
     def __init__(self, db: Database, *, ttl_seconds: float = 10.0) -> None:
         self.db = db
         self.ttl_seconds = ttl_seconds
-        self._cache: dict[str, tuple[float, list[AgentEntry]]] = {}
+        # Keyed by (agent, tenant): under RLS a tenant's own override is visible only in that
+        # tenant's scope, so one tenant's cached view must never answer for another.
+        self._cache: dict[tuple[str, str], tuple[float, list[AgentEntry]]] = {}
 
-    async def _entries(self, key: str) -> list[AgentEntry]:
-        cached = self._cache.get(key)
+    async def _entries(self, key: str, tenant_id: str) -> list[AgentEntry]:
+        cache_key = (key, str(tenant_id))
+        cached = self._cache.get(cache_key)
         now = time.monotonic()
         if cached and cached[0] > now:
             return cached[1]
-        async with self.db.sessions() as session:
-            rows = list(await session.scalars(select(AgentRecord).where(AgentRecord.key == key)))
+        with tenant_scope(tenant_id):  # this tenant's override + platform records only
+            async with self.db.sessions() as session:
+                rows = list(
+                    await session.scalars(select(AgentRecord).where(AgentRecord.key == key))
+                )
         entries = [
             AgentEntry(
                 key=r.key,
@@ -58,17 +65,18 @@ class DbAgentDirectory:
             )
             for r in rows
         ]
-        self._cache[key] = (now + self.ttl_seconds, entries)
+        self._cache[cache_key] = (now + self.ttl_seconds, entries)
         return entries
 
     def invalidate(self, key: str | None = None) -> None:
         if key is None:
             self._cache.clear()
         else:
-            self._cache.pop(key, None)
+            for cached in [k for k in self._cache if k[0] == key]:
+                self._cache.pop(cached, None)
 
     async def check(self, agent: str, tenant_id: str, tool: str) -> str | None:
-        entries = await self._entries(agent)
+        entries = await self._entries(agent, str(tenant_id))
         own = [e for e in entries if e.tenant_id == str(tenant_id)]
         platform = [e for e in entries if e.tenant_id is None]
         candidates = own or platform  # a tenant's own record overrides the platform one
@@ -98,8 +106,9 @@ class AgentRegistryRepository:
             .where(or_(AgentRecord.tenant_id.is_(None), AgentRecord.tenant_id == tid))
             .order_by(AgentRecord.key)
         )
-        async with self.db.sessions() as session:
-            rows = list(await session.scalars(stmt))
+        with tenant_scope(tid):  # platform records + this tenant's own (RLS)
+            async with self.db.sessions() as session:
+                rows = list(await session.scalars(stmt))
         return [
             {
                 "key": r.key,

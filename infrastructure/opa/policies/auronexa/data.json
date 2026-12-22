@@ -1,5 +1,5 @@
 {
-  "policy_version": "2026.12.22-1",
+  "policy_version": "2026.12.22-2",
   "permissions": {
     "admin:manage": "Manage users, roles and settings",
     "agents:run": "Ask the assistant and run agents",
@@ -100,5 +100,18 @@
     "compliance_officer",
     "portfolio_manager"
   ],
-  "restricted_document_permission": "documents:read_restricted"
+  "classifications": {
+    "public": {
+      "requires": null
+    },
+    "internal": {
+      "requires": null
+    },
+    "restricted": {
+      "requires": "documents:read_restricted"
+    },
+    "confidential": {
+      "requires": "documents:read_restricted"
+    }
+  }
 }

@@ -79,11 +79,21 @@ cd backend; uv run python -m scripts.seed --url postgresql+psycopg://postgres:po
 npx supabase migration new <name>      # new schema change: write SQL, update src/db/models too
 ```
 
+The API connects as the least-privilege role `auronexa_app` (ADR-044); migrations, seeding and
+operator scripts use `DATABASE_ADMIN_URL`. After applying migrations on a fresh server, enable the
+role's login once (roles are server-wide):
+
+```powershell
+cd backend; uv run python -m scripts.db_roles    # LOGIN + password from DB_APP_PASSWORD
+```
+
 Integration tests use a separate database (`auronexa_test`), never the main one:
 
 ```powershell
 powershell -File scripts/reset-test-db.ps1          # drop/create, migrate, seed; prints the URL
 $env:TEST_DATABASE_URL = 'postgresql+psycopg://postgres:postgres@127.0.0.1:54322/auronexa_test'
+$env:TEST_APP_DATABASE_URL = 'postgresql+psycopg://auronexa_app:<DB_APP_PASSWORD>@127.0.0.1:54322/auronexa_test'
+$env:OPA_TEST_URL = 'http://127.0.0.1:8181'         # policy parity (real OPA vs embedded mirror)
 cd backend; uv run pytest tests/integration
 ```
 
