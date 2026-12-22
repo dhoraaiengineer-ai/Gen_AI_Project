@@ -9,6 +9,7 @@
 7. Every APIRouter declares a prefix.
 8. Text file I/O always passes encoding= (Windows defaults to cp1252).
 9. No secrets in tracked files; .env stays git-ignored.
+10. Schema changes go to supabase/migrations; the Alembic history is frozen (ADR-041).
 """
 
 from __future__ import annotations
@@ -344,7 +345,7 @@ ROUTE_ALLOWED = {
 
 
 def test_routes_are_thin_views() -> None:
-    """MVP (ADR-025): routes import presenters, schemas and auth only — no domain logic."""
+    """MVP (ADR-025): routes import presenters, schemas and auth only â€” no domain logic."""
     violations = [
         f"{_rel(p)}:{line} imports {mod}"
         for p in _py_files(SRC / "api" / "routes")
@@ -352,3 +353,21 @@ def test_routes_are_thin_views() -> None:
         if mod.startswith("src.") and not _matches(mod, ROUTE_ALLOWED)
     ]
     assert not violations, _report("Routes may only use presenters/schemas/security", violations)
+
+
+# --------------------------------------------------------------------------- 10. frozen Alembic
+
+FROZEN_ALEMBIC_REVISIONS = {
+    "0001_initial_schema.py",
+    "0002_enable_rls.py",
+    "0003_multi_tenancy.py",
+    "0004_langgraph_checkpoints.py",
+}
+
+
+def test_alembic_history_is_frozen() -> None:
+    versions = SRC / "db" / "migrations" / "versions"
+    revisions = {p.name for p in versions.glob("*.py") if p.name != "__init__.py"}
+    assert revisions == FROZEN_ALEMBIC_REVISIONS, (
+        "Alembic is retired (ADR-041): add schema changes as supabase/migrations/*.sql instead"
+    )

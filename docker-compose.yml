@@ -162,7 +162,7 @@ services:
       OTEL_EXPORTER_OTLP_ENDPOINT: ${COMPOSE_OTEL_ENDPOINT:-}
     extra_hosts: ["host.docker.internal:host-gateway"]
     command: >
-      sh -c "alembic upgrade head &&
+      sh -c "python -m scripts.apply_migrations &&
              python -m scripts.seed &&
              python -m scripts.ingest_kb --tenant northwind &&
              python -m scripts.ingest_kb --tenant contoso"

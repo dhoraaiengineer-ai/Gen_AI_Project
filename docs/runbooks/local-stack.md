@@ -51,6 +51,26 @@ npm run db:stop                                          # keeps the Supabase da
 `npx supabase db reset` and `docker compose down -v` **delete local data**. Use them only on this
 machine, only when you mean to.
 
+## Database schema and data (ADR-041)
+
+```powershell
+npm run db:migrate                     # apply new supabase/migrations to the local stack
+npm run db:migrations                  # list applied / pending migrations
+cd backend; uv run python -m scripts.seed --url postgresql+psycopg://postgres:postgres@127.0.0.1:54322/postgres
+npx supabase migration new <name>      # new schema change: write SQL, update src/db/models too
+```
+
+Integration tests use a separate database (`auronexa_test`), never the main one:
+
+```powershell
+powershell -File scripts/reset-test-db.ps1          # drop/create, migrate, seed; prints the URL
+$env:TEST_DATABASE_URL = 'postgresql+psycopg://postgres:postgres@127.0.0.1:54322/auronexa_test'
+cd backend; uv run pytest tests/integration
+```
+
+The backend's readiness (`GET /health/ready`) requires OPA and Vault (and Keycloak once
+`KEYCLOAK_ISSUER_URL` is set): if one is down it answers 503 — fail closed.
+
 ## Policy tests
 
 ```powershell

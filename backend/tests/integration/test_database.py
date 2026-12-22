@@ -1,7 +1,8 @@
-"""Database integration: migrations at head, RLS everywhere, seed loaded, anchors visible in SQL.
+"""Database integration: migrations at head, RLS everywhere, seed loaded, anchors visible in SQL,
+tenant_id immutable, no Data API access.
 
 Runs only when ``TEST_DATABASE_URL`` points at a migrated and seeded database, e.g. the local
-container: ``postgresql+psycopg://postgres:auronexa_local@127.0.0.1:5440/auronexa``.
+Supabase test database: ``powershell -File scripts/reset-test-db.ps1`` prints the URL.
 """
 
 from __future__ import annotations
@@ -13,7 +14,9 @@ from typing import Any
 import psycopg
 import pytest
 
+from src.core.tenancy import DEMO_TENANT_ID, SECOND_TENANT_ID
 from src.data.ingestion.seed import SEED_VERSION
+from src.db.migrate import discover
 
 URL = os.environ.get("TEST_DATABASE_URL")
 pytestmark = pytest.mark.skipif(not URL, reason="TEST_DATABASE_URL not set")
@@ -27,9 +30,47 @@ def conn() -> Iterator[psycopg.Connection[Any]]:
 
 
 def test_migrations_at_head(conn: psycopg.Connection[Any]) -> None:
-    row = conn.execute("SELECT version_num FROM alembic_version").fetchone()
-    assert row is not None
-    assert row[0] == "0004"
+    rows = conn.execute("SELECT version FROM supabase_migrations.schema_migrations").fetchall()
+    assert {r[0] for r in rows} == {m.version for m in discover()}
+
+
+def test_every_tenant_table_has_immutable_tenant_id(conn: psycopg.Connection[Any]) -> None:
+    rows = conn.execute(
+        """
+        SELECT c.table_name FROM information_schema.columns c
+        JOIN information_schema.tables t
+          ON t.table_schema = c.table_schema AND t.table_name = c.table_name
+        WHERE c.table_schema = 'public' AND c.column_name = 'tenant_id'
+          AND t.table_type = 'BASE TABLE'
+          AND NOT EXISTS (SELECT 1 FROM information_schema.triggers g
+                          WHERE g.event_object_table = c.table_name
+                            AND g.trigger_name = 'tenant_id_immutable')
+        """
+    ).fetchall()
+    assert rows == []
+
+
+def test_moving_a_row_to_another_tenant_is_rejected(conn: psycopg.Connection[Any]) -> None:
+    with (
+        conn.transaction(force_rollback=True),
+        pytest.raises(psycopg.errors.CheckViolation, match="tenant_id is immutable"),
+    ):
+        conn.execute(
+            "UPDATE portfolios SET tenant_id = %s WHERE tenant_id = %s",
+            (SECOND_TENANT_ID, DEMO_TENANT_ID),
+        )
+
+
+def test_data_api_roles_have_no_table_privileges(conn: psycopg.Connection[Any]) -> None:
+    rows = conn.execute(
+        """
+        SELECT r.rolname, t.tablename FROM pg_roles r CROSS JOIN pg_tables t
+        WHERE t.schemaname = 'public' AND r.rolname IN ('anon', 'authenticated', 'service_role')
+          AND has_table_privilege(r.oid, format('public.%I', t.tablename)::regclass,
+                                  'SELECT, INSERT, UPDATE, DELETE, TRUNCATE')
+        """
+    ).fetchall()
+    assert rows == []
 
 
 def test_rls_enabled_on_every_public_table(conn: psycopg.Connection[Any]) -> None:

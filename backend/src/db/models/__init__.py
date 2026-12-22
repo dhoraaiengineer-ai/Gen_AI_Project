@@ -16,13 +16,14 @@ from src.db.models.payments import Account, Customer, Transaction
 from src.db.models.portfolio import Approval, Holding, Order, Portfolio, RiskLimit, Trade
 from src.db.models.reference import Benchmark, FinancialStatement, Instrument, MarketData
 from src.db.models.security import AuditLog, Permission, RolePermission, RoleRow, User
-from src.db.models.tenancy import Tenant
+from src.db.models.tenancy import AppUser, Tenant, TenantMembership, TenantSettings
 
 __all__ = [
     "A2AMessageRow",
     "Account",
     "AgentEvent",
     "AgentRun",
+    "AppUser",
     "Approval",
     "AuditLog",
     "Benchmark",
@@ -50,6 +51,8 @@ __all__ = [
     "RoleRow",
     "SeedState",
     "Tenant",
+    "TenantMembership",
+    "TenantSettings",
     "Trade",
     "Transaction",
     "User",

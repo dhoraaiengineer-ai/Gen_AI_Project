@@ -5,7 +5,9 @@
   "scripts": {
     "db:start": "supabase start -x postgrest,imgproxy",
     "db:stop": "supabase stop",
-    "db:status": "supabase status"
+    "db:status": "supabase status",
+    "db:migrate": "supabase migration up",
+    "db:migrations": "supabase migration list --local"
   },
   "devDependencies": {
     "supabase": "3.5.0"

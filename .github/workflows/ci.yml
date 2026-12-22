@@ -26,7 +26,7 @@ jobs:
         id: filter
         with:
           filters: |
-            backend: ['backend/**', 'skills/**', 'knowledge/**', 'evaluation/**', 'models/**', '.github/workflows/**']
+            backend: ['backend/**', 'supabase/migrations/**', 'skills/**', 'knowledge/**', 'evaluation/**', 'models/**', '.github/workflows/**']
             frontend: ['frontend/**', '.github/workflows/**']
 
   backend:
@@ -76,11 +76,11 @@ jobs:
           version: "0.12.0"
           enable-cache: true
       - run: uv sync --frozen
-      - name: Migrate + seed
+      - name: Migrate (supabase/migrations on plain PostgreSQL) + seed
         run: |
-          uv run alembic -x url=$TEST_DATABASE_URL upgrade head
+          uv run python -m scripts.apply_migrations --url $TEST_DATABASE_URL
           uv run python -m scripts.seed --url $TEST_DATABASE_URL
-      - name: Integration tests (SQL, RLS, tenancy, tools on the DB)
+      - name: Integration tests (SQL, RLS, tenancy, identity, schema drift)
         run: uv run pytest -q tests/integration
 
   frontend:

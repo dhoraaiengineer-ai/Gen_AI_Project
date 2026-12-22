@@ -4,13 +4,15 @@ Status: local development works from Stage 0; Docker, Kubernetes, Terraform and 
 Stage 11. Nothing is created in AWS unless the owner explicitly asks (`terraform apply`, image
 pushes and cloud CLI writes are never run automatically).
 
-## Local (uv + Supabase)
+## Local (uv + Supabase CLI) — see docs/runbooks/local-stack.md
 
 ```bash
+npm run db:start                         # repo root: local Supabase (PostgreSQL + pgvector, Storage)
+npm run db:migrate                       # repo root: apply supabase/migrations (ADR-041)
+cd backend
 uv sync                                  # Python 3.12 venv from uv.lock
-cp .env.example .env                     # fill in keys
-uv run alembic upgrade head              # Stage 1, runs on the session pooler (5432)
-uv run python -m scripts.seed            # Stage 1, idempotent
+uv run python -m scripts.seed            # idempotent synthetic data
+# Other databases (test DB, CI, Azure): uv run python -m scripts.apply_migrations --url <url>
 uv run python -m scripts.dev_server      # API on http://localhost:8020 (Windows-safe event loop)
 ```
 
@@ -18,7 +20,7 @@ uv run python -m scripts.dev_server      # API on http://localhost:8020 (Windows
 
 ```mermaid
 flowchart LR
-    migrate[migrate<br/>alembic + seed + sample docs] --> api[api :8020]
+    migrate[migrate<br/>supabase/migrations + seed + sample docs] --> api[api :8020]
     api --> fe[frontend :3020]
     api --> redis[(redis<br/>not published)]
     api --> pg[(postgres + pgvector<br/>not published)]

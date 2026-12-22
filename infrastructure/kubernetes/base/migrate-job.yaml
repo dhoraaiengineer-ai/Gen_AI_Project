@@ -1,4 +1,5 @@
-# Run by CD before rolling out a new version: schema + RLS (session pooler 5432); no seed in prod.
+# Run by CD before rolling out a new version: supabase/migrations (schema + RLS) on the session
+# pooler (5432) via the portable runner (ADR-041); no seed in prod.
 apiVersion: batch/v1
 kind: Job
 metadata:
@@ -16,7 +17,7 @@ spec:
       containers:
         - name: migrate
           image: auronexa-backend
-          args: ["alembic", "upgrade", "head"]
+          args: ["python", "-m", "scripts.apply_migrations"]
           envFrom:
             - configMapRef: {name: auronexa-config}
             - secretRef: {name: auronexa-secrets}

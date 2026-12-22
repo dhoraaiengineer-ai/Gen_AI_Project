@@ -423,7 +423,7 @@ one LLM key. All commands use the shared `.env` at the project root (copy [.env.
 # backend (terminal 1)
 cd backend
 uv sync
-uv run alembic upgrade head                     # tables, RLS, tenancy, checkpointer
+npm --prefix .. run db:migrate                  # supabase/migrations on the local Supabase stack (ADR-041)
 uv run python -m scripts.seed                   # synthetic data, idempotent (~40 s)
 uv run python -m scripts.create_demo_users      # demo users per role; password in DEMO_USER_PASSWORD
 uv run python -m scripts.train_models           # fraud, risk and forecast models (~8 min, no LLM calls)

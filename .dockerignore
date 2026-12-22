@@ -10,6 +10,8 @@
 backend/mlruns
 backend/tests
 models/.registry-cache
+supabase/.temp
+supabase/.branches
 frontend
 infrastructure
 monitoring

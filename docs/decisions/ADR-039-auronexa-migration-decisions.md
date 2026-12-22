@@ -25,6 +25,14 @@ every recommendation.
 | D7 | Azure AI Foundry? | In scope as an LLM Gateway adapter next to Azure OpenAI, at Phase 18. | Requested by the owner; same gateway contract. |
 | D8 | Rollback point? | Baseline commit on `main`, tagged `finagent-baseline`, before any change. | The repository had no commits. |
 
+**Amendment (owner, 2026-12-22) — continuous execution.** The owner instructed: "don't ask again
+and again, finish all the phases; in between ask me if you need anything from my end." Phases
+therefore run back-to-back without a plan-approval stop, each ending with tests, a commit, a push
+to `origin/auronexa/migration` and a one-line status. This overrides the per-phase approval gate in
+`CLAUDE.md` §8 for this project. Still requiring the owner: anything they must provide (API keys,
+administrator prompts, account actions), billable cloud resources (Phase 18), quota-heavy live
+LLM runs, and destructive actions outside the local development stack.
+
 **Consequences.**
 - `main` stays the unchanged FinAgent; all migration work happens on `auronexa/migration`.
 - AWS Terraform, Kubernetes manifests, Supabase Auth, the Compose Postgres service and the

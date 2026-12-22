@@ -5,7 +5,8 @@
 * The role comes **only** from ``app_metadata.app_role`` (users cannot edit app_metadata); a
   missing/unknown role means ``viewer`` (least privilege).
 * The tenant comes **only** from ``app_metadata.tenant_id``; a token without one is rejected.
-* ``require_user`` sets the tenant scope for the request (ADR-026); every route declares it or
+* ``require_user`` sets the tenant scope and binds the trusted ``RequestContext`` for the request
+  (ADR-026, ADR-041); every route declares it or
   ``require_role(...)`` / ``require_permission(...)`` (enforced by the architecture test).
 """
 
@@ -22,10 +23,11 @@ import jwt
 from fastapi import Depends, Request
 from jwt import PyJWKClient
 
-from src.core.context import user_id_var
+from src.core.context import request_id_var, trace_id_var, user_id_var
 from src.core.domain import Role
 from src.core.errors import Forbidden, Unauthorized
 from src.core.metrics import AUTH_FAILURES
+from src.core.request_context import RequestContext, bound_context
 from src.core.tenancy import reset_tenant, set_tenant
 from src.security.rbac import has_permission
 
@@ -113,10 +115,20 @@ async def require_user(request: Request) -> AsyncIterator[Principal]:
     if verifier is None:
         raise Unauthorized("authentication is not configured")
     principal = await verifier.verify(_bearer(request))
+    ctx = RequestContext(
+        tenant_id=uuid.UUID(principal.tenant_id),
+        user_id=principal.user_id,
+        subject=principal.user_id,
+        issuer=verifier.issuer,
+        roles=frozenset({principal.role.value}),
+        request_id=request_id_var.get(),
+        trace_id=trace_id_var.get(),
+    )
     tenant_token = set_tenant(principal.tenant_id)
     user_token = user_id_var.set(principal.user_id)
     try:
-        yield principal
+        with bound_context(ctx):
+            yield principal
     finally:
         user_id_var.reset(user_token)
         reset_tenant(tenant_token)

@@ -35,6 +35,7 @@ from src.data.repositories.activity import ActivityRepository
 from src.data.repositories.approvals import ApprovalRepository
 from src.data.repositories.audit import AuditRepository
 from src.data.repositories.conversations import ConversationRepository
+from src.data.repositories.identity import IdentityRepository
 from src.data.repositories.knowledge import KnowledgeRepository
 from src.data.repositories.market import MarketRepository, all_instruments
 from src.data.repositories.ml import MlRepository
@@ -61,6 +62,7 @@ from src.providers.embeddings import build_embeddings
 from src.providers.kv import RedisKV
 from src.providers.llm import BREAKERS, LlmFactory
 from src.providers.ocr import TesseractOcr
+from src.providers.probes import keycloak_probe, opa_probe, vault_probe
 from src.providers.reranker import CrossEncoderReranker
 from src.providers.search import TavilyNewsProvider
 from src.providers.tokenizer import token_counter
@@ -117,6 +119,13 @@ class Container:
             container.a2a_recorder = DbA2ARecorder(container.telemetry)
         else:
             logger.warning("database not configured; readiness will report it")
+        # Governance services are required once configured: readiness fails closed without them.
+        if settings.opa_url:
+            container.health_checks["opa"] = opa_probe(settings.opa_url)
+        if settings.keycloak_issuer_url:
+            container.health_checks["keycloak"] = keycloak_probe(settings.keycloak_issuer_url)
+        if settings.vault_addr:
+            container.health_checks["vault"] = vault_probe(settings.vault_addr)
         return container
 
     # ------------------------------------------------------------------ providers
@@ -168,6 +177,11 @@ class Container:
     def database(self) -> Database:
         """The database, or ProviderUnavailable when it is not configured."""
         return self._require_db()
+
+    @cached_property
+    def identity_repo(self) -> IdentityRepository:
+        """Identities, memberships and tenant settings (ADR-041); Phase 4 resolves requests."""
+        return IdentityRepository(self._require_db())
 
     @cached_property
     def market_repo(self) -> MarketRepository:

@@ -13,7 +13,8 @@ from cryptography.hazmat.primitives.asymmetric import ec
 
 from src.core.domain import Role
 from src.core.errors import Forbidden, Unauthorized
-from src.security.auth import JwtVerifier
+from src.core.request_context import current_context, require_context
+from src.security.auth import JwtVerifier, require_user
 
 ISSUER = "https://example.supabase.co/auth/v1"
 TENANT = "0b6d0f0e-7a3c-4d7e-9a51-2f9c6d0e1a01"
@@ -74,3 +75,32 @@ async def test_symmetric_algorithm_rejected() -> None:
 async def test_missing_tenant_is_forbidden() -> None:
     with pytest.raises(Forbidden):
         await _verifier().verify(_token(app_metadata={"app_role": "analyst"}))
+
+
+def _request(token: str) -> Any:
+    container = SimpleNamespace(jwt_verifier=_verifier())
+    return SimpleNamespace(
+        headers={"authorization": f"Bearer {token}"},
+        app=SimpleNamespace(state=SimpleNamespace(container=container)),
+    )
+
+
+async def test_require_user_binds_trusted_context_for_the_request_only() -> None:
+    gen = require_user(_request(_token()))
+    principal = await anext(gen)
+    ctx = require_context()
+    assert str(ctx.tenant_id) == TENANT == principal.tenant_id
+    assert ctx.issuer == ISSUER and ctx.roles == frozenset({"risk_manager"})
+    with pytest.raises(StopAsyncIteration):
+        await anext(gen)
+    assert current_context() is None
+
+
+async def test_require_user_ignores_browser_supplied_tenant() -> None:
+    other = "99999999-9999-9999-9999-999999999999"
+    request = _request(_token(user_metadata={"tenant_id": other}))
+    request.headers["x-tenant-id"] = other
+    gen = require_user(request)
+    await anext(gen)
+    assert str(require_context().tenant_id) == TENANT
+    await gen.aclose()

@@ -1,0 +1,142 @@
+"""Identities, tenant memberships and tenant settings (ADR-041, CLAUDE.md MT-2).
+
+These queries run while the active tenant is being *established*, so they are not tenant-scoped
+by the ORM hook. Every method filters explicitly by the subject and, where relevant, the tenant:
+there is no method that lists another user's memberships or a tenant's members.
+
+``active_membership`` is the single trust check Phase 4 calls on every request: it answers only
+when the user, the membership and the tenant are all active. Anything else (unknown, disabled,
+suspended, revoked, offboarding) returns ``None`` — callers must deny.
+"""
+
+from __future__ import annotations
+
+import uuid
+from dataclasses import dataclass
+from typing import Any
+
+from sqlalchemy import select
+
+from src.db.models import AppUser, Tenant, TenantMembership, TenantSettings
+from src.db.session import Database
+
+ACTIVE = "active"
+
+
+@dataclass(frozen=True)
+class Identity:
+    user_id: str
+    issuer: str
+    subject: str
+    email: str | None
+    status: str
+
+
+@dataclass(frozen=True)
+class Membership:
+    membership_id: str
+    tenant_id: str
+    tenant_slug: str
+    tenant_name: str
+    user_id: str
+    role: str
+    status: str  # membership status
+    tenant_status: str
+
+    @property
+    def usable(self) -> bool:
+        return self.status == ACTIVE and self.tenant_status == ACTIVE
+
+
+@dataclass(frozen=True)
+class TenantPolicy:
+    """Tenant-approved settings. Empty mappings mean "platform defaults apply"."""
+
+    tenant_id: str
+    limits: dict[str, Any]
+    retention: dict[str, Any]
+    model_policy: dict[str, Any]
+
+
+def _uuid(value: str | uuid.UUID) -> uuid.UUID | None:
+    try:
+        return value if isinstance(value, uuid.UUID) else uuid.UUID(str(value))
+    except ValueError:
+        return None
+
+
+class IdentityRepository:
+    def __init__(self, db: Database) -> None:
+        self.db = db
+
+    async def find_identity(self, issuer: str, subject: str) -> Identity | None:
+        stmt = select(AppUser).where(AppUser.idp_issuer == issuer, AppUser.idp_subject == subject)
+        async with self.db.sessions() as session:
+            row = await session.scalar(stmt)
+        if row is None:
+            return None
+        return Identity(str(row.id), row.idp_issuer, row.idp_subject, row.email, row.status)
+
+    async def memberships(self, user_id: str) -> list[Membership]:
+        """The caller's own memberships (for an explicit tenant choice). Usable ones first."""
+        uid = _uuid(user_id)
+        if uid is None:
+            return []
+        stmt = (
+            select(TenantMembership, Tenant)
+            .join(Tenant, Tenant.id == TenantMembership.tenant_id)
+            .join(AppUser, AppUser.id == TenantMembership.user_id)
+            .where(TenantMembership.user_id == uid, AppUser.status == ACTIVE)
+            .order_by(Tenant.slug)
+        )
+        async with self.db.sessions() as session:
+            rows = (await session.execute(stmt)).all()
+        found = [_membership(m, t) for m, t in rows]
+        return sorted(found, key=lambda m: not m.usable)
+
+    async def active_membership(self, user_id: str, tenant_id: str) -> Membership | None:
+        """The membership only if user, membership and tenant are all active; else None."""
+        uid, tid = _uuid(user_id), _uuid(tenant_id)
+        if uid is None or tid is None:
+            return None
+        stmt = (
+            select(TenantMembership, Tenant)
+            .join(Tenant, Tenant.id == TenantMembership.tenant_id)
+            .join(AppUser, AppUser.id == TenantMembership.user_id)
+            .where(
+                TenantMembership.user_id == uid,
+                TenantMembership.tenant_id == tid,
+                TenantMembership.status == ACTIVE,
+                Tenant.status == ACTIVE,
+                AppUser.status == ACTIVE,
+            )
+        )
+        async with self.db.sessions() as session:
+            row = (await session.execute(stmt)).first()
+        return _membership(row[0], row[1]) if row else None
+
+    async def tenant_policy(self, tenant_id: str) -> TenantPolicy:
+        """Settings for one tenant; a missing row means platform defaults (never an error)."""
+        tid = _uuid(tenant_id)
+        row = None
+        if tid is not None:
+            async with self.db.sessions() as session:
+                row = await session.get(TenantSettings, tid)
+        if row is None:
+            return TenantPolicy(str(tenant_id), {}, {}, {})
+        return TenantPolicy(
+            str(row.tenant_id), dict(row.limits), dict(row.retention), dict(row.model_policy)
+        )
+
+
+def _membership(m: TenantMembership, t: Tenant) -> Membership:
+    return Membership(
+        membership_id=str(m.id),
+        tenant_id=str(t.id),
+        tenant_slug=t.slug,
+        tenant_name=t.name,
+        user_id=str(m.user_id),
+        role=m.role,
+        status=m.status,
+        tenant_status=t.status,
+    )

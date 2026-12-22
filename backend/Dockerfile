@@ -46,7 +46,7 @@ COPY --from=build /opt/venv /opt/venv
 COPY --from=build /opt/hf /opt/hf
 COPY --from=build /opt/tiktoken /opt/tiktoken
 WORKDIR /app/backend
-COPY backend/alembic.ini ./
+COPY supabase/migrations /app/supabase/migrations
 COPY backend/src ./src
 COPY backend/scripts ./scripts
 COPY skills /app/skills

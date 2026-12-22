@@ -494,6 +494,11 @@ def load(conn: psycopg.Connection[Any], ds: SeedDataset) -> dict[str, int]:
                 "SET slug = EXCLUDED.slug, name = EXCLUDED.name, plan = EXCLUDED.plan",
                 (tenant_id, slug, name, plan),
             )
+            conn.execute(
+                "INSERT INTO tenant_settings (tenant_id) VALUES (%s) "
+                "ON CONFLICT (tenant_id) DO NOTHING",
+                (tenant_id,),
+            )
         conn.execute("TRUNCATE " + ", ".join(reversed(SEEDED_TABLES)) + " RESTART IDENTITY CASCADE")
         for name in SEEDED_TABLES:
             table = ds.tables[name]

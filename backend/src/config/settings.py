@@ -159,6 +159,11 @@ class Settings(BaseSettings):
     db_port_transaction: int = 6543
     db_port_session: int = 5432
 
+    # --- governance services (Phase 2 local stack). Set → readiness requires them (fail closed).
+    opa_url: str | None = None  # e.g. http://127.0.0.1:8181
+    keycloak_issuer_url: str | None = None  # e.g. http://127.0.0.1:8180/realms/auronexa
+    vault_addr: str | None = None  # e.g. http://127.0.0.1:8200
+
     # --- Redis / MCP / ML
     redis_url: str = "redis://127.0.0.1:6390/0"  # IPv4: Windows resolves localhost to ::1 first
     redis_enabled: bool = True  # False = in-process memory, limits and caches only
@@ -228,6 +233,9 @@ class Settings(BaseSettings):
         "supabase_url",
         "supabase_jwks_url",
         "otel_exporter_otlp_endpoint",
+        "opa_url",
+        "keycloak_issuer_url",
+        "vault_addr",
         mode="before",
     )
     @classmethod
