@@ -31,6 +31,7 @@ from src.config.settings import Settings, get_settings
 from src.core.logging import configure_logging
 from src.core.tracing import configure_tracing
 from src.mcp.client import PORTS
+from src.secrets.runtime import open_vault_session
 from src.tools.base import SERVERS, ServerName
 
 logger = logging.getLogger(__name__)
@@ -75,12 +76,19 @@ def build_app(name: ServerName, registry: Any, token: str, host: str) -> ASGIApp
 async def serve(names: list[ServerName], settings: Settings, host: str) -> None:
     from src.container import Container  # noqa: PLC0415 - heavy import
 
+    vault = None
+    if settings.secrets_backend == "vault":  # fail closed: no Vault, no start (ADR-045)
+        settings, vault = await open_vault_session(settings)
     token = settings.mcp_service_token
     if token is None:
+        if vault is not None:
+            await vault.aclose()
         raise SystemExit("MCP_SERVICE_TOKEN is required to serve MCP over HTTP")
     configure_tracing(settings.otel_exporter_otlp_endpoint, f"auronexa-mcp-{'-'.join(names)}")
-    container = Container.build(settings)
+    container = Container.build(settings, db_credentials=vault.credentials if vault else None)
     container.serves_tools = True  # warm models even though MCP_TRANSPORT=http is set
+    if vault is not None:
+        vault.start()
     try:
         if {"ml", "research"} & set(names):  # ML models / cross-encoder live here
             await container.warm_up()
@@ -100,6 +108,8 @@ async def serve(names: list[ServerName], settings: Settings, host: str) -> None:
         await asyncio.gather(*(s.serve() for s in servers))
     finally:
         await container.aclose()
+        if vault is not None:
+            await vault.aclose()
 
 
 def main() -> int:

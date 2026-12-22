@@ -108,6 +108,12 @@ class PolicyUnavailable(ProviderUnavailable):
     code = "policy_unavailable"
 
 
+class SecretsUnavailable(ProviderUnavailable):
+    """The secret store could not authenticate us or answer: no secret, no start (fail closed)."""
+
+    code = "secrets_unavailable"
+
+
 class CircuitOpen(ProviderUnavailable):
     code = "circuit_open"
 

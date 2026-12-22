@@ -27,6 +27,7 @@ from src.config.settings import Settings, get_settings
 from src.container import Container
 from src.core.logging import configure_logging
 from src.core.tracing import configure_tracing
+from src.secrets.runtime import open_vault_session
 
 logger = logging.getLogger(__name__)
 
@@ -41,7 +42,14 @@ def create_app(settings: Settings | None = None, container: Container | None = N
     @asynccontextmanager
     async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         owned = container is None
-        app.state.container = container or Container.build(settings)
+        vault = None
+        if owned and settings.secrets_backend == "vault":
+            # Fail closed: no Vault, no secrets, no start (ADR-045).
+            runtime, vault = await open_vault_session(settings)
+            app.state.container = Container.build(runtime, db_credentials=vault.credentials)
+            vault.start()
+        else:
+            app.state.container = container or Container.build(settings)
         logger.info("api started", extra={"env": settings.app_env, "demo_mode": settings.demo_mode})
         warm = asyncio.create_task(app.state.container.warm_up()) if owned else None
         try:
@@ -51,6 +59,8 @@ def create_app(settings: Settings | None = None, container: Container | None = N
                 warm.cancel()
             if owned:
                 await app.state.container.aclose()
+            if vault is not None:
+                await vault.aclose()  # revokes the database login and the token
             logger.info("api stopped")
 
     configure_logging(settings.log_level, settings.log_format)

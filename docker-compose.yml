@@ -103,6 +103,8 @@ services:
     image: hashicorp/vault:2.2.2
     command: ["server", "-dev", "-dev-listen-address=0.0.0.0:8200"]
     user: "100:1000"  # the image's vault user: no su-exec/setcap step, so cap_drop ALL works
+    # The database secrets engine creates short-lived users on the Supabase CLI database (ADR-045).
+    extra_hosts: ["host.docker.internal:host-gateway"]
     environment:
       VAULT_DEV_ROOT_TOKEN_ID: ${VAULT_DEV_ROOT_TOKEN:?set VAULT_DEV_ROOT_TOKEN in .env}
       VAULT_ADDR: http://127.0.0.1:8200

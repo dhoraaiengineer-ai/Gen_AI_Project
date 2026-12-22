@@ -13,7 +13,7 @@ import sys
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from dataclasses import dataclass
-from typing import Any
+from typing import Any, Protocol
 
 from sqlalchemy import event, text
 from sqlalchemy.ext.asyncio import (
@@ -31,6 +31,12 @@ from src.db.base import TenantScoped
 logger = logging.getLogger(__name__)
 
 SKIP_TENANT_FILTER = "skip_tenant_filter"  # execution option for audited system-wide jobs only
+
+
+class CredentialSource(Protocol):
+    """Current (username, password) for new connections; see src/secrets/credentials.py."""
+
+    def current(self) -> tuple[str, str]: ...
 
 
 @event.listens_for(Session, "do_orm_execute")
@@ -130,8 +136,19 @@ class Database:
     sessions: async_sessionmaker[AsyncSession]
 
     @classmethod
-    def from_url(cls, url: str, *, pool_size: int = 5) -> Database:
+    def from_url(
+        cls, url: str, *, pool_size: int = 5, credentials: CredentialSource | None = None
+    ) -> Database:
         engine = create_engine(url, pool_size=pool_size)
+        if credentials is not None:  # short-lived Vault logins (ADR-045)
+
+            @event.listens_for(engine.sync_engine, "do_connect")
+            def _current_login(
+                dialect: object, conn_rec: object, cargs: object, cparams: dict[str, Any]
+            ) -> None:
+                del dialect, conn_rec, cargs
+                cparams["user"], cparams["password"] = credentials.current()
+
         sessions = async_sessionmaker(engine, expire_on_commit=False, sync_session_class=AppSession)
         return cls(engine=engine, sessions=sessions)
 

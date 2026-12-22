@@ -1,0 +1,16 @@
+{
+  "db_name": "supabase",
+  "creation_statements": [
+    "CREATE ROLE \"{{name}}\" WITH LOGIN PASSWORD '{{password}}' VALID UNTIL '{{expiration}}' INHERIT NOSUPERUSER NOCREATEDB NOCREATEROLE NOBYPASSRLS CONNECTION LIMIT 20;",
+    "GRANT auronexa_app TO \"{{name}}\";"
+  ],
+  "renew_statements": [
+    "ALTER ROLE \"{{name}}\" VALID UNTIL '{{expiration}}';"
+  ],
+  "revocation_statements": [
+    "REVOKE auronexa_app FROM \"{{name}}\";",
+    "DROP ROLE IF EXISTS \"{{name}}\";"
+  ],
+  "default_ttl": "1h",
+  "max_ttl": "24h"
+}

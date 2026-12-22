@@ -44,7 +44,7 @@ from src.data.repositories.payments import PaymentsRepository
 from src.data.repositories.portfolio import PortfolioRepository
 from src.data.repositories.telemetry import DbA2ARecorder, DbToolCallRecorder, TelemetryWriter
 from src.db.checkpointer import Checkpointer
-from src.db.session import Database
+from src.db.session import CredentialSource, Database
 from src.mcp.client import McpGateway, http_servers, in_process_servers
 from src.ml.registry import ModelStore, tracking_uri_for
 from src.orchestration.graph import GraphDeps, build_graph
@@ -106,6 +106,7 @@ class Container:
     health_checks: dict[str, HealthCheck] = field(default_factory=dict)
     telemetry: TelemetryWriter | None = None
     serves_tools: bool = False  # True in MCP server processes (src.mcp.run)
+    db_credentials: CredentialSource | None = None  # Vault short-lived logins (ADR-045)
     _gateway: McpGateway | None = None
     _runner: SupervisorRunner | None = None
     _checkpointer: Checkpointer | None = None
@@ -113,10 +114,12 @@ class Container:
     _router: Router | None = None
 
     @classmethod
-    def build(cls, settings: Settings) -> Container:
+    def build(cls, settings: Settings, db_credentials: CredentialSource | None = None) -> Container:
+        """``db_credentials``: short-lived Vault logins for every pool (ADR-045)."""
         container = cls(settings=settings)
+        container.db_credentials = db_credentials
         if settings.database_configured:
-            container.db = Database.from_url(settings.app_database_url)
+            container.db = Database.from_url(settings.app_database_url, credentials=db_credentials)
             container.health_checks["database"] = container.db.ping
             container.telemetry = TelemetryWriter(container.db)
             container.recorder = DbToolCallRecorder(container.telemetry, container.audit)
@@ -291,7 +294,9 @@ class Container:
     async def checkpointer(self) -> Any:
         """Postgres saver (session pooler) so approval pauses survive restarts."""
         if self._checkpointer is None:
-            checkpointer = Checkpointer(self.settings.session_database_url)
+            checkpointer = Checkpointer(
+                self.settings.session_database_url, credentials=self.db_credentials
+            )
             await checkpointer.start()
             self._checkpointer = checkpointer
         return self._checkpointer.saver

@@ -51,6 +51,20 @@ npm run db:stop                                          # keeps the Supabase da
 `npx supabase db reset` and `docker compose down -v` **delete local data**. Use them only on this
 machine, only when you mean to.
 
+## Secrets (Vault, ADR-045)
+
+Vault runs in dev mode (in-memory): **after every Vault restart** run
+
+```powershell
+cd backend; uv run python -m scripts.vault_bootstrap
+```
+
+It loads the provider keys and service tokens from `.env` into Vault, configures short-lived
+database logins and the API's AppRole, then verifies least privilege as the API would (11
+checks). With `SECRETS_BACKEND=vault` the API will not start while Vault is unreachable, and its
+database connections use a Vault-issued login (`v-approle-auronexa-…`) that Vault drops when the
+API shuts down (or after the 1 h lease if the process is killed).
+
 ## Sign-in (Keycloak, ADR-042)
 
 ```powershell

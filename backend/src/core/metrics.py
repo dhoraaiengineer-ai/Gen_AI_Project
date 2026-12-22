@@ -84,6 +84,11 @@ POLICY_DECISIONS = Counter(
 POLICY_LATENCY = Histogram(
     "auronexa_policy_decision_seconds", "Policy decision latency", buckets=LATENCY_BUCKETS
 )
+SECRET_EVENTS = Counter(
+    "auronexa_secret_events_total",
+    "Vault token/lease renewals, credential rotations and revocations",
+    ["kind", "outcome"],
+)
 
 # ---------------------------------------------------------------- ML models
 ML_INFERENCE_LATENCY = Histogram(

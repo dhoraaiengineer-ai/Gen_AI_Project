@@ -168,6 +168,17 @@ class Settings(BaseSettings):
     opa_url: str | None = None  # e.g. http://127.0.0.1:8181
     keycloak_issuer_url: str | None = None  # e.g. http://127.0.0.1:8180/realms/auronexa
     vault_addr: str | None = None  # e.g. http://127.0.0.1:8200
+    # Secrets (ADR-045): "vault" = provider keys, service tokens and short-lived database
+    # credentials come from Vault via AppRole; env values for those are then ignored.
+    secrets_backend: Literal["env", "vault"] = "env"
+    vault_role_id: str | None = None
+    vault_secret_id: SecretStr | None = None
+    vault_kv_mount: str = "auronexa"
+    vault_db_role: str = "auronexa-app"
+    # Bootstrap only (scripts.vault_bootstrap): never used by the running API.
+    vault_dev_root_token: SecretStr | None = None
+    # How the Vault container reaches the database (it cannot use the host's 127.0.0.1).
+    vault_db_host: str = "host.docker.internal"
 
     # --- Keycloak identity (Phase 4, ADR-042). The only human identity provider.
     keycloak_audience: str = "auronexa-api"
@@ -281,6 +292,8 @@ class Settings(BaseSettings):
         "keycloak_demo_user_password",
         "database_admin_url",
         "db_app_password",
+        "vault_secret_id",
+        "vault_dev_root_token",
         mode="before",
     )
     @classmethod
@@ -301,6 +314,16 @@ class Settings(BaseSettings):
             ]
             if missing:
                 raise ValueError(f"{', '.join(missing)} must be set when APP_ENV={self.app_env}")
+        return self
+
+    @model_validator(mode="after")
+    def _vault_backend_is_complete(self) -> Settings:
+        if self.secrets_backend == "vault" and not (
+            self.vault_addr and self.vault_role_id and self.vault_secret_id
+        ):
+            raise ValueError(
+                "SECRETS_BACKEND=vault needs VAULT_ADDR, VAULT_ROLE_ID, VAULT_SECRET_ID"
+            )
         return self
 
     @model_validator(mode="after")
