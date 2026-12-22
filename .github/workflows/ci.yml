@@ -191,10 +191,13 @@ jobs:
         run: |
           docker run --rm --entrypoint promtool -v "$PWD/monitoring/prometheus:/etc/prometheus:ro" \
             prom/prometheus:v3.5.0 check config /etc/prometheus/prometheus.yml
-      - name: OPA policy tests (default deny, no policy writes over HTTP)
+      - name: OPA policy tests + format (same roots as the server, so data.auronexa resolves)
         run: |
-          docker run --rm -v "$PWD/infrastructure/opa:/work:ro" openpolicyagent/opa:1.23.0-static \
-            test /work -v
+          docker run --rm -v "$PWD/infrastructure/opa/policies:/policies:ro" \
+            -v "$PWD/infrastructure/opa/system:/system:ro" openpolicyagent/opa:1.23.0-static \
+            test /policies /system -v
+          test -z "$(docker run --rm -v "$PWD/infrastructure/opa:/work:ro" \
+            openpolicyagent/opa:1.23.0-static fmt --list /work)"
       - name: Compose file (placeholder secrets, all profiles)
         env:
           KEYCLOAK_ADMIN_PASSWORD: ci-placeholder

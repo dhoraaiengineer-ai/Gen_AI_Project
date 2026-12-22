@@ -47,6 +47,8 @@ COPY --from=build /opt/hf /opt/hf
 COPY --from=build /opt/tiktoken /opt/tiktoken
 WORKDIR /app/backend
 COPY supabase/migrations /app/supabase/migrations
+# Role → permission data shared with OPA (ADR-043); decisions themselves are made by OPA.
+COPY infrastructure/opa/policies/auronexa/data.json /app/infrastructure/opa/policies/auronexa/data.json
 COPY backend/src ./src
 COPY backend/scripts ./scripts
 COPY skills /app/skills

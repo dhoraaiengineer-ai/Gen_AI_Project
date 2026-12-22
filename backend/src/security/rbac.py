@@ -1,85 +1,64 @@
-"""Roles and permissions.
+"""Roles and permissions — read from the policy data that OPA uses (ADR-043).
 
-Code holds the defaults (``DEFAULT_ROLE_PERMISSIONS``); the seed copies them into the ``roles``,
-``permissions`` and ``role_permissions`` tables, where an admin can change them. FastAPI
-dependencies (``require_user``, ``require_role``) are added with the API in Stage 8.
+``infrastructure/opa/policies/auronexa/data.json`` is the single source of truth for role →
+permission grants. OPA (the policy decision point) evaluates it for every protected route and
+tool call. This module loads the *same file* for the uses that are not authorization decisions:
+the permission list shown in the UI, the seed of the ``roles``/``permissions`` tables, the
+document-classification filter and early intent checks in the supervisor. A grant changes in
+one place, and the policy tests (`opa test`) cover it.
 """
 
 from __future__ import annotations
 
+import json
+from typing import Any
+
+from src.config.settings import REPO_ROOT
 from src.core.domain import Role
 
+POLICY_DATA_FILE = REPO_ROOT / "infrastructure" / "opa" / "policies" / "auronexa" / "data.json"
+
+
+def load_policy_data() -> dict[str, Any]:
+    data: dict[str, Any] = json.loads(POLICY_DATA_FILE.read_text(encoding="utf-8"))
+    return data
+
+
+_DATA = load_policy_data()
+
+POLICY_VERSION: str = _DATA["policy_version"]
+PERMISSIONS: dict[str, str] = dict(_DATA["permissions"])
+
 ROLE_DESCRIPTIONS: dict[Role, tuple[int, str]] = {
-    Role.ADMIN: (100, "Platform administration; full access, approvals off by default"),
-    Role.COMPLIANCE_OFFICER: (80, "Compliance validation, approvals, audit log, documents"),
-    Role.RISK_MANAGER: (70, "Risk analytics, stress tests, rebalance proposals"),
-    Role.PORTFOLIO_MANAGER: (70, "Portfolio analytics, rebalance proposals, approvals"),
-    Role.FRAUD_ANALYST: (50, "Fraud analytics and transaction investigation (PII masked)"),
-    Role.ANALYST: (40, "Research, market and portfolio analysis; runs agents"),
-    Role.VIEWER: (10, "Read-only dashboards"),
+    Role(name): (int(spec["rank"]), str(spec["description"]))
+    for name, spec in _DATA["roles"].items()
 }
-
-PERMISSIONS: dict[str, str] = {
-    "dashboard:read": "View dashboards, portfolios and market data",
-    "agents:run": "Ask the assistant and run agents",
-    "risk:analyze": "Run risk tools (VaR, stress tests, risk scores)",
-    "fraud:analyze": "Run fraud tools and view payment transactions",
-    "customers:read": "View customer profiles (PII masked)",
-    "portfolio:propose": "Propose rebalances (draft orders only)",
-    "approvals:decide": "Approve or reject pending approvals",
-    "documents:write": "Upload and delete knowledge-base documents",
-    "documents:read_restricted": "Read restricted and confidential documents",
-    "audit:read": "Read the audit log",
-    "admin:manage": "Manage users, roles and settings",
-}
-
-_ALL = frozenset(PERMISSIONS)
-_BASE = frozenset({"dashboard:read", "agents:run"})
 
 DEFAULT_ROLE_PERMISSIONS: dict[Role, frozenset[str]] = {
-    # Segregation of duties: admin does not approve by default.
-    Role.ADMIN: _ALL - {"approvals:decide"},
-    Role.COMPLIANCE_OFFICER: _BASE
-    | {
-        "risk:analyze",
-        "fraud:analyze",
-        "customers:read",
-        "approvals:decide",
-        "documents:write",
-        "documents:read_restricted",
-        "audit:read",
-    },
-    Role.RISK_MANAGER: _BASE | {"risk:analyze", "portfolio:propose", "documents:read_restricted"},
-    Role.PORTFOLIO_MANAGER: _BASE
-    | {"risk:analyze", "portfolio:propose", "approvals:decide", "documents:read_restricted"},
-    Role.FRAUD_ANALYST: _BASE | {"fraud:analyze", "customers:read"},
-    Role.ANALYST: _BASE | {"risk:analyze", "documents:write"},
-    Role.VIEWER: frozenset({"dashboard:read"}),
+    Role(name): frozenset(spec["permissions"]) for name, spec in _DATA["roles"].items()
 }
 
-APPROVER_ROLES = frozenset({Role.PORTFOLIO_MANAGER, Role.COMPLIANCE_OFFICER})
+APPROVER_ROLES = frozenset(Role(r) for r in _DATA["approver_roles"])
 
 # Document classifications each role may read (mandatory RAG filter).
+_RESTRICTED = str(_DATA["restricted_document_permission"])
 CLASSIFICATION_ACCESS: dict[Role, frozenset[str]] = {
     role: frozenset({"public", "internal"})
-    | (
-        frozenset({"restricted", "confidential"})
-        if "documents:read_restricted" in perms
-        else frozenset()
-    )
+    | (frozenset({"restricted", "confidential"}) if _RESTRICTED in perms else frozenset())
     for role, perms in DEFAULT_ROLE_PERMISSIONS.items()
 }
 
 
 def has_permission(role: Role | str, permission: str) -> bool:
+    """Local view of the grants (display and early checks). Authorization decisions go to OPA."""
     try:
         return permission in DEFAULT_ROLE_PERMISSIONS[Role(role)]
-    except ValueError:
+    except (ValueError, KeyError):
         return False
 
 
 def role_rank(role: Role | str) -> int:
     try:
         return ROLE_DESCRIPTIONS[Role(role)][0]
-    except ValueError:
+    except (ValueError, KeyError):
         return 0

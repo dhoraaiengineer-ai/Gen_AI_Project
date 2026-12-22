@@ -15,6 +15,7 @@ from src.core.errors import AppError
 from src.core.metrics import TOOL_CALLS, TOOL_LATENCY
 from src.core.tenancy import tenant_scope
 from src.core.tracing import set_attributes, span
+from src.policies.pdp import PolicyDecisionPoint, Resource, decision_input
 from src.security.rbac import has_permission
 from src.tools.base import (
     AgentDirectory,
@@ -52,11 +53,15 @@ class ToolRegistry:
         self,
         recorder: ToolCallRecorder | None = None,
         agent_directory: AgentDirectory | None = None,
+        pdp: PolicyDecisionPoint | None = None,
     ) -> None:
         self._specs: dict[str, ToolSpec] = {}
         self.recorder: ToolCallRecorder = recorder or NullRecorder()
         # Agent registry (ADR-042). None only in offline tests and in-process demos without a DB.
         self.agent_directory = agent_directory
+        # Policy decision point (ADR-043): OPA in every running environment; None = offline tests,
+        # where the same grants are checked locally from the shared policy data.
+        self.pdp = pdp
 
     def register(self, spec: ToolSpec) -> None:
         if spec.name in self._specs:
@@ -152,21 +157,45 @@ class ToolRegistry:
         return done(result, status)
 
     async def _authorize(self, spec: ToolSpec, ctx: ToolContext) -> str | None:
+        """First denial wins: tenant context → agent governance → policy decision."""
         if not ctx.tenant_id:
             return "no tenant in tool context"
-        if ctx.agent is not None:
-            if not agent_may_call(ctx.agent, spec.name):  # code allow-list (upper bound)
-                return f"agent {ctx.agent!r} is not allowed to call {spec.name!r}"
-            if self.agent_directory is not None:  # registry: status, expiry, scope, grant
-                try:
-                    denial = await self.agent_directory.check(ctx.agent, ctx.tenant_id, spec.name)
-                except Exception:
-                    logger.exception("agent registry unavailable", extra={"agent": ctx.agent})
-                    return "agent registry unavailable"  # fail closed
-                if denial:
-                    return denial
-        if not has_permission(ctx.role, spec.permission):
+        return await self._agent_denial(spec, ctx) or await self._policy_denial(spec, ctx)
+
+    async def _agent_denial(self, spec: ToolSpec, ctx: ToolContext) -> str | None:
+        if ctx.agent is None:  # direct (API/UI) call: no agent governance applies
+            return None
+        if not agent_may_call(ctx.agent, spec.name):  # code allow-list (upper bound)
+            return f"agent {ctx.agent!r} is not allowed to call {spec.name!r}"
+        if self.agent_directory is None:
+            return None
+        try:  # registry: status, expiry, scope, grant (ADR-042)
+            return await self.agent_directory.check(ctx.agent, str(ctx.tenant_id), spec.name)
+        except Exception:
+            logger.exception("agent registry unavailable", extra={"agent": ctx.agent})
+            return "agent registry unavailable"  # fail closed
+
+    async def _policy_denial(self, spec: ToolSpec, ctx: ToolContext) -> str | None:
+        if self.pdp is None:  # offline tests: same grants, read locally
+            if has_permission(ctx.role, spec.permission):
+                return None
             return f"role {ctx.role.value!r} lacks permission {spec.permission!r}"
+        policy_input = decision_input(
+            action=spec.permission,
+            tenant_id=str(ctx.tenant_id),
+            roles=[ctx.role.value],
+            user_id=ctx.user_id,
+            resource=Resource(type="tool", id=spec.name),
+            agent=ctx.agent,
+        )
+        try:
+            decision = await self.pdp.decide(policy_input)
+        except Exception:
+            logger.exception("policy decision failed", extra={"tool": spec.name})
+            return "policy engine unavailable"  # fail closed
+        if not decision.allow:
+            reasons = "; ".join(decision.reasons) or "denied"
+            return f"policy denied ({reasons}) [policy {decision.policy_version}]"
         return None
 
     async def _run(  # noqa: PLR0911 - one return per failure class keeps the mapping explicit

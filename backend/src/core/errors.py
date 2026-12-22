@@ -102,6 +102,12 @@ class ProviderUnavailable(AppError):
     retryable = True
 
 
+class PolicyUnavailable(ProviderUnavailable):
+    """The policy decision point could not be reached or answered badly: deny (fail closed)."""
+
+    code = "policy_unavailable"
+
+
 class CircuitOpen(ProviderUnavailable):
     code = "circuit_open"
 

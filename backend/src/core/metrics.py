@@ -76,8 +76,14 @@ DECISION_FALLBACKS = Counter(
     ["purpose", "reason"],
 )
 
-# ---------------------------------------------------------------- auth
+# ---------------------------------------------------------------- auth + policy
 AUTH_FAILURES = Counter("auronexa_auth_failures_total", "Authentication failures", ["reason"])
+POLICY_DECISIONS = Counter(
+    "auronexa_policy_decisions_total", "Policy decisions (allow, deny, unavailable)", ["outcome"]
+)
+POLICY_LATENCY = Histogram(
+    "auronexa_policy_decision_seconds", "Policy decision latency", buckets=LATENCY_BUCKETS
+)
 
 # ---------------------------------------------------------------- ML models
 ML_INFERENCE_LATENCY = Histogram(

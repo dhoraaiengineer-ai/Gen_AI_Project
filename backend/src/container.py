@@ -58,11 +58,13 @@ from src.orchestration.routing import (
 )
 from src.orchestration.runner import SupervisorRunner
 from src.orchestration.state import FinanceState
+from src.policies.pdp import EmbeddedPdp, PolicyDecisionPoint
 from src.providers.decisions import JevDecisionModel
 from src.providers.embeddings import build_embeddings
 from src.providers.kv import RedisKV
 from src.providers.llm import BREAKERS, LlmFactory
 from src.providers.ocr import TesseractOcr
+from src.providers.opa import OpaPdp
 from src.providers.probes import keycloak_probe, opa_probe, url_probe, vault_probe
 from src.providers.reranker import CrossEncoderReranker
 from src.providers.search import TavilyNewsProvider
@@ -75,6 +77,7 @@ from src.rag.service import AnswerCache, KnowledgeService
 from src.rag.types import Reranker
 from src.security.audit import AuditService
 from src.security.auth import JwtVerifier, TenantResolver
+from src.security.rbac import load_policy_data
 from src.tools.base import NullRecorder, ToolCallRecorder, ToolContext
 from src.tools.catalog import build_registry
 from src.tools.deps import ToolDeps
@@ -192,6 +195,14 @@ class Container:
     def database(self) -> Database:
         """The database, or ProviderUnavailable when it is not configured."""
         return self._require_db()
+
+    @cached_property
+    def pdp(self) -> PolicyDecisionPoint:
+        """OPA when OPA_URL is set; the embedded mirror only for local/test without OPA."""
+        if self.settings.opa_url:
+            return OpaPdp(self.settings.opa_url)
+        logger.warning("OPA_URL not set: using the embedded policy evaluator (local/test only)")
+        return EmbeddedPdp(load_policy_data())
 
     @cached_property
     def agent_directory(self) -> DbAgentDirectory:
@@ -332,7 +343,7 @@ class Container:
             ml_repo=MlRepository(self._require_db()),
             kb=self.knowledge,
         )
-        return build_registry(deps, self.recorder, self.agent_directory)
+        return build_registry(deps, self.recorder, self.agent_directory, self.pdp)
 
     async def mcp(self) -> McpGateway:
         """Connected MCP gateway over all six servers (in-process, or HTTP when
@@ -513,5 +524,8 @@ class Container:
             await self._checkpointer.aclose()
         if self.telemetry is not None:
             await self.telemetry.aclose()
+        pdp = self.__dict__.get("pdp")  # only if it was ever built (cached_property)
+        if isinstance(pdp, OpaPdp):
+            await pdp.aclose()
         if self.db is not None:
             await self.db.dispose()

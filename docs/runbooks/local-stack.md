@@ -93,8 +93,9 @@ The backend's readiness (`GET /health/ready`) requires OPA and Vault (and Keyclo
 ## Policy tests
 
 ```powershell
-# (/opa is the binary inside the image, so mount the policies elsewhere)
-docker run --rm -v "${PWD}/infrastructure/opa:/work:ro" openpolicyagent/opa:1.23.0-static test /work -v
+# Same roots as the server (so data.json loads as data.auronexa). /opa is the binary in the image.
+docker run --rm -v "${PWD}/infrastructure/opa/policies:/policies:ro" -v "${PWD}/infrastructure/opa/system:/system:ro" openpolicyagent/opa:1.23.0-static test /policies /system -v
+docker compose restart opa             # after editing policies or data.json (loaded at start)
 ```
 
 ## Troubleshooting

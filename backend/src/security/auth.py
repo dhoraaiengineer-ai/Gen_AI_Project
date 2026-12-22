@@ -32,10 +32,12 @@ from jwt import PyJWKClient
 
 from src.core.context import request_id_var, trace_id_var, user_id_var
 from src.core.domain import Role
-from src.core.errors import Forbidden, TenantSelectionRequired, Unauthorized
+from src.core.errors import Forbidden, PolicyUnavailable, TenantSelectionRequired, Unauthorized
 from src.core.metrics import AUTH_FAILURES
 from src.core.request_context import RequestContext, bound_context
 from src.core.tenancy import reset_tenant, set_tenant
+from src.policies.pdp import PolicyDecisionPoint, decision_input
+from src.security.audit import AuditEvent
 from src.security.rbac import has_permission
 
 logger = logging.getLogger(__name__)
@@ -242,12 +244,49 @@ def require_role(*roles: Role) -> Callable[..., Any]:
 
 
 def require_permission(*permissions: str) -> Callable[..., Any]:
-    """Dependency: the caller's role must grant one of ``permissions`` (src/security/rbac.py)."""
+    """Dependency (request PEP, ADR-043): the policy decision point must allow one of
+    ``permissions`` for the caller. Denials are audited with reasons and policy version; an
+    unreachable or malformed PDP raises ``PolicyUnavailable`` (503) — never an allow."""
 
-    async def dependency(principal: CurrentUser) -> Principal:
-        if not any(principal.can(p) for p in permissions):
-            raise Forbidden(f"your role lacks the {' or '.join(map(repr, permissions))} permission")
-        return principal
+    async def dependency(request: Request, principal: CurrentUser) -> Principal:
+        container = request.app.state.container
+        pdp: PolicyDecisionPoint | None = getattr(container, "pdp", None)
+        if pdp is None:
+            raise PolicyUnavailable("policy decision point is not configured")
+        decision = None
+        for permission in permissions:
+            decision = await pdp.decide(
+                decision_input(
+                    action=permission,
+                    tenant_id=principal.tenant_id,
+                    roles=[principal.role.value],
+                    user_id=principal.user_id,
+                    tenant_status="active",  # just verified through the membership
+                )
+            )
+            if decision.allow:
+                return principal
+        await _audit_denial(container, principal, permissions, decision)
+        raise Forbidden(f"your role lacks the {' or '.join(map(repr, permissions))} permission")
 
     dependency.required_role = permissions  # type: ignore[attr-defined]
     return dependency
+
+
+async def _audit_denial(
+    container: Any, principal: Principal, permissions: tuple[str, ...], decision: Any
+) -> None:
+    audit = getattr(container, "audit", None)
+    if audit is None:
+        return
+    await audit.record(
+        AuditEvent(
+            action="policy.decision",
+            decision="deny",
+            reason="; ".join(decision.reasons)[:500] if decision else "denied",
+            resource=f"permission:{'|'.join(permissions)}"[:120],
+            user_id=principal.user_id,
+            user_role=principal.role.value,
+            details={"policy_version": decision.policy_version if decision else None},
+        )
+    )

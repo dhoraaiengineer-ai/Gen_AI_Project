@@ -281,6 +281,22 @@ class Settings(BaseSettings):
         return None if isinstance(value, str) and not value.strip() else value
 
     @model_validator(mode="after")
+    def _governance_required_outside_local(self) -> Settings:
+        """Staging/production must use the real PDP and IdP: no embedded-policy fallback."""
+        if self.app_env in ("staging", "production"):
+            missing = [
+                name
+                for name, value in (
+                    ("OPA_URL", self.opa_url),
+                    ("KEYCLOAK_ISSUER_URL", self.keycloak_issuer_url),
+                )
+                if not value
+            ]
+            if missing:
+                raise ValueError(f"{', '.join(missing)} must be set when APP_ENV={self.app_env}")
+        return self
+
+    @model_validator(mode="after")
     def _shorthand_pair(self) -> Settings:
         if bool(self.llm_provider) != bool(self.llm_model):
             raise ValueError("set both LLM_PROVIDER and LLM_MODEL, or neither")
