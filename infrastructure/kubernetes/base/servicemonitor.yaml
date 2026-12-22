@@ -1,8 +1,8 @@
-# Prometheus Operator. Scrapes /metrics with the METRICS_TOKEN bearer from `finagent-secrets`.
+# Prometheus Operator. Scrapes /metrics with the METRICS_TOKEN bearer from `auronexa-secrets`.
 apiVersion: monitoring.coreos.com/v1
 kind: ServiceMonitor
 metadata:
-  name: finagent
+  name: auronexa
   labels: {release: kube-prometheus-stack}
 spec:
   selector:
@@ -14,4 +14,4 @@ spec:
       interval: 30s
       authorization:
         type: Bearer
-        credentials: {name: finagent-secrets, key: METRICS_TOKEN}
+        credentials: {name: auronexa-secrets, key: METRICS_TOKEN}

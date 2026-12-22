@@ -91,7 +91,7 @@ def main() -> int:
 
     started = time.perf_counter()
     try:
-        vector = build_embeddings(settings).embed_query("FinAgent embedding check")
+        vector = build_embeddings(settings).embed_query("Auronexa GovernAI embedding check")
         print(
             f"OK   embed  {settings.embedding_provider}:{settings.embedding_model:34} "
             f"{time.perf_counter() - started:5.1f}s  dimensions={len(vector)}"

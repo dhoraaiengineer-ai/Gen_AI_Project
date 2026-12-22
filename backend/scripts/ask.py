@@ -1,4 +1,4 @@
-"""Ask FinAgent a question from the terminal, as a demo user (end-to-end through the real API).
+"""Ask Auronexa GovernAI a question from the terminal, as a demo user (end-to-end through the real API).
 
 Signs in with Supabase (publishable key + DEMO_USER_PASSWORD), calls POST /api/v1/chat/stream on
 the running API and prints the live agent timeline and the final report.

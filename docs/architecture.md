@@ -1,6 +1,6 @@
-# FinAgent architecture
+# Auronexa GovernAI architecture
 
-FinAgent is a decision-support platform for an asset manager's portfolio, risk, fraud, research
+Auronexa GovernAI is a decision-support platform for an asset manager's portfolio, risk, fraud, research
 and compliance teams. A user asks one question; a supervisor decides which specialist agents,
 ML models, documents and checks are needed, runs them in dependency order, and returns an
 evidence-based, auditable answer. High-impact actions stop for human approval.

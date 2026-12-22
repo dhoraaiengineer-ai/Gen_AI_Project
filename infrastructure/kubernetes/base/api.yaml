@@ -22,12 +22,12 @@ spec:
         fsGroup: 10001
       containers:
         - name: api
-          image: finagent-backend
+          image: auronexa-backend
           args: ["python", "-m", "scripts.dev_server", "--host", "0.0.0.0"]
           ports: [{name: http, containerPort: 8020}]
           envFrom:
-            - configMapRef: {name: finagent-config}
-            - secretRef: {name: finagent-secrets}
+            - configMapRef: {name: auronexa-config}
+            - secretRef: {name: auronexa-secrets}
           resources:
             requests: {cpu: 500m, memory: 1536Mi}
             limits: {cpu: "2", memory: 3Gi}

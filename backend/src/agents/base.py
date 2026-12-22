@@ -135,7 +135,7 @@ class BaseAgent(ABC):
 
     def system_prompt(self, ctx: ToolContext) -> str:
         return (
-            f"You are the FinAgent {self.name} agent: {self.description}\n"
+            f"You are the Auronexa GovernAI {self.name} agent: {self.description}\n"
             f"User role: {ctx.role.value}. You may call only the tools provided.\n"
             "Never calculate financial metrics yourself; call tools. Use the portfolio id and "
             "tickers given. When you have what you need, reply with at most two short sentences "

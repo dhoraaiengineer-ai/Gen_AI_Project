@@ -1,1 +1,1 @@
-"""FinAgent backend."""
+"""Auronexa GovernAI backend."""

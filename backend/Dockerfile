@@ -1,6 +1,6 @@
-# FinAgent backend image: API (default), MCP servers (src.mcp.run) and jobs (migrate/seed/ingest).
+# Auronexa GovernAI backend image: API (default), MCP servers (src.mcp.run) and jobs (migrate/seed/ingest).
 # Build context = repository root (models/, skills/, knowledge/ live there):
-#   docker build -f backend/Dockerfile -t finagent-backend .
+#   docker build -f backend/Dockerfile -t auronexa-backend .
 # Runtime: non-root uid 10001, read-only root FS (tmpfs /tmp), one uvicorn worker, no secrets baked.
 
 ARG PYTHON_IMAGE=python:3.12-slim-bookworm
@@ -28,8 +28,8 @@ FROM ${PYTHON_IMAGE} AS runtime
 RUN apt-get update && \
     apt-get install -y --no-install-recommends tesseract-ocr curl && \
     rm -rf /var/lib/apt/lists/* && \
-    groupadd --gid 10001 finagent && \
-    useradd --uid 10001 --gid 10001 --no-create-home --shell /usr/sbin/nologin finagent
+    groupadd --gid 10001 auronexa && \
+    useradd --uid 10001 --gid 10001 --no-create-home --shell /usr/sbin/nologin auronexa
 
 ENV PATH=/opt/venv/bin:$PATH \
     PYTHONDONTWRITEBYTECODE=1 \

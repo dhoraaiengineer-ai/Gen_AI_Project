@@ -1,5 +1,5 @@
-# FinAgent UI image (Next.js standalone server on :3020). Build context = frontend/.
-#   docker build -t finagent-frontend --build-arg SUPABASE_URL=... \
+# Auronexa GovernAI UI image (Next.js standalone server on :3020). Build context = frontend/.
+#   docker build -t auronexa-frontend --build-arg SUPABASE_URL=... \
 #     --build-arg SUPABASE_PUBLISHABLE_KEY=... frontend
 # Only browser-safe values are build args (Supabase URL + *publishable* key, API mode). The API
 # address is runtime-only (API_INTERNAL_URL, used by the same-origin proxy route).
@@ -26,8 +26,8 @@ COPY . .
 RUN rm -rf .next && npm run build
 
 FROM ${NODE_IMAGE} AS runtime
-RUN groupadd --gid 10001 finagent && \
-    useradd --uid 10001 --gid 10001 --no-create-home --shell /usr/sbin/nologin finagent
+RUN groupadd --gid 10001 auronexa && \
+    useradd --uid 10001 --gid 10001 --no-create-home --shell /usr/sbin/nologin auronexa
 WORKDIR /app
 ENV NODE_ENV=production \
     NEXT_TELEMETRY_DISABLED=1 \

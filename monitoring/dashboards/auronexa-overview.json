@@ -1,8 +1,8 @@
 {
-  "uid": "finagent-overview",
-  "title": "FinAgent \u2014 overview",
+  "uid": "auronexa-overview",
+  "title": "Auronexa GovernAI \u2014 overview",
   "tags": [
-    "finagent"
+    "auronexa"
   ],
   "timezone": "browser",
   "schemaVersion": 41,
@@ -31,7 +31,7 @@
       "targets": [
         {
           "refId": "A",
-          "expr": "sum(rate(finagent_http_requests_total[5m]))",
+          "expr": "sum(rate(auronexa_http_requests_total[5m]))",
           "legendFormat": "req/s"
         }
       ],
@@ -59,7 +59,7 @@
       "targets": [
         {
           "refId": "A",
-          "expr": "sum(rate(finagent_http_requests_total{status=~\"5..\"}[5m])) / clamp_min(sum(rate(finagent_http_requests_total[5m])),1e-9)",
+          "expr": "sum(rate(auronexa_http_requests_total{status=~\"5..\"}[5m])) / clamp_min(sum(rate(auronexa_http_requests_total[5m])),1e-9)",
           "legendFormat": "5xx"
         }
       ],
@@ -87,7 +87,7 @@
       "targets": [
         {
           "refId": "A",
-          "expr": "sum(increase(finagent_llm_cost_usd_total[24h]))",
+          "expr": "sum(increase(auronexa_llm_cost_usd_total[24h]))",
           "legendFormat": "USD"
         }
       ],
@@ -115,7 +115,7 @@
       "targets": [
         {
           "refId": "A",
-          "expr": "count(finagent_circuit_state == 2) or vector(0)",
+          "expr": "count(auronexa_circuit_state == 2) or vector(0)",
           "legendFormat": "open"
         }
       ],
@@ -141,7 +141,7 @@
       "targets": [
         {
           "refId": "A",
-          "expr": "histogram_quantile(0.95, sum by (le, route) (rate(finagent_http_request_seconds_bucket[5m])))",
+          "expr": "histogram_quantile(0.95, sum by (le, route) (rate(auronexa_http_request_seconds_bucket[5m])))",
           "legendFormat": "{{route}}"
         }
       ],
@@ -169,7 +169,7 @@
       "targets": [
         {
           "refId": "A",
-          "expr": "sum by (status) (rate(finagent_http_requests_total[5m]))",
+          "expr": "sum by (status) (rate(auronexa_http_requests_total[5m]))",
           "legendFormat": "{{status}}"
         }
       ],
@@ -197,7 +197,7 @@
       "targets": [
         {
           "refId": "A",
-          "expr": "sum by (agent, status) (rate(finagent_agent_runs_total[5m]))",
+          "expr": "sum by (agent, status) (rate(auronexa_agent_runs_total[5m]))",
           "legendFormat": "{{agent}} {{status}}"
         }
       ],
@@ -225,7 +225,7 @@
       "targets": [
         {
           "refId": "A",
-          "expr": "histogram_quantile(0.95, sum by (le, agent) (rate(finagent_agent_latency_seconds_bucket[5m])))",
+          "expr": "histogram_quantile(0.95, sum by (le, agent) (rate(auronexa_agent_latency_seconds_bucket[5m])))",
           "legendFormat": "{{agent}}"
         }
       ],
@@ -253,7 +253,7 @@
       "targets": [
         {
           "refId": "A",
-          "expr": "sum by (server, status) (rate(finagent_mcp_calls_total[5m]))",
+          "expr": "sum by (server, status) (rate(auronexa_mcp_calls_total[5m]))",
           "legendFormat": "{{server}} {{status}}"
         }
       ],
@@ -281,7 +281,7 @@
       "targets": [
         {
           "refId": "A",
-          "expr": "histogram_quantile(0.95, sum by (le, server) (rate(finagent_mcp_latency_seconds_bucket[5m])))",
+          "expr": "histogram_quantile(0.95, sum by (le, server) (rate(auronexa_mcp_latency_seconds_bucket[5m])))",
           "legendFormat": "{{server}}"
         }
       ],
@@ -309,7 +309,7 @@
       "targets": [
         {
           "refId": "A",
-          "expr": "sum by (tool, status) (rate(finagent_tool_calls_total[5m]))",
+          "expr": "sum by (tool, status) (rate(auronexa_tool_calls_total[5m]))",
           "legendFormat": "{{tool}} {{status}}"
         }
       ],
@@ -337,7 +337,7 @@
       "targets": [
         {
           "refId": "A",
-          "expr": "histogram_quantile(0.95, sum by (le, tool) (rate(finagent_tool_latency_seconds_bucket[5m])))",
+          "expr": "histogram_quantile(0.95, sum by (le, tool) (rate(auronexa_tool_latency_seconds_bucket[5m])))",
           "legendFormat": "{{tool}}"
         }
       ],
@@ -365,7 +365,7 @@
       "targets": [
         {
           "refId": "A",
-          "expr": "sum by (model, status) (rate(finagent_llm_requests_total[5m]))",
+          "expr": "sum by (model, status) (rate(auronexa_llm_requests_total[5m]))",
           "legendFormat": "{{model}} {{status}}"
         }
       ],
@@ -393,7 +393,7 @@
       "targets": [
         {
           "refId": "A",
-          "expr": "sum by (model, direction) (rate(finagent_llm_tokens_total[5m])) * 60",
+          "expr": "sum by (model, direction) (rate(auronexa_llm_tokens_total[5m])) * 60",
           "legendFormat": "{{model}} {{direction}}"
         }
       ],
@@ -419,7 +419,7 @@
       "targets": [
         {
           "refId": "A",
-          "expr": "sum by (from_model) (increase(finagent_llm_fallbacks_total[15m]))",
+          "expr": "sum by (from_model) (increase(auronexa_llm_fallbacks_total[15m]))",
           "legendFormat": "from {{from_model}}"
         }
       ],
@@ -445,12 +445,12 @@
       "targets": [
         {
           "refId": "A",
-          "expr": "histogram_quantile(0.95, sum by (le) (rate(finagent_ttfe_seconds_bucket[5m])))",
+          "expr": "histogram_quantile(0.95, sum by (le) (rate(auronexa_ttfe_seconds_bucket[5m])))",
           "legendFormat": "first event"
         },
         {
           "refId": "B",
-          "expr": "histogram_quantile(0.95, sum by (le) (rate(finagent_ttft_seconds_bucket[5m])))",
+          "expr": "histogram_quantile(0.95, sum by (le) (rate(auronexa_ttft_seconds_bucket[5m])))",
           "legendFormat": "first token"
         }
       ],
@@ -478,7 +478,7 @@
       "targets": [
         {
           "refId": "A",
-          "expr": "histogram_quantile(0.95, sum by (le, model) (rate(finagent_ml_inference_latency_seconds_bucket[5m])))",
+          "expr": "histogram_quantile(0.95, sum by (le, model) (rate(auronexa_ml_inference_latency_seconds_bucket[5m])))",
           "legendFormat": "{{model}}"
         }
       ],
@@ -506,7 +506,7 @@
       "targets": [
         {
           "refId": "A",
-          "expr": "sum by (cache, event) (rate(finagent_cache_events_total[5m]))",
+          "expr": "sum by (cache, event) (rate(auronexa_cache_events_total[5m]))",
           "legendFormat": "{{cache}} {{event}}"
         }
       ],
@@ -534,12 +534,12 @@
       "targets": [
         {
           "refId": "A",
-          "expr": "sum by (reason) (increase(finagent_auth_failures_total[15m]))",
+          "expr": "sum by (reason) (increase(auronexa_auth_failures_total[15m]))",
           "legendFormat": "auth {{reason}}"
         },
         {
           "refId": "B",
-          "expr": "sum by (group) (increase(finagent_rate_limited_total[15m]))",
+          "expr": "sum by (group) (increase(auronexa_rate_limited_total[15m]))",
           "legendFormat": "429 {{group}}"
         }
       ],
@@ -565,12 +565,12 @@
       "targets": [
         {
           "refId": "A",
-          "expr": "increase(finagent_kv_fallbacks_total[15m])",
+          "expr": "increase(auronexa_kv_fallbacks_total[15m])",
           "legendFormat": "kv fallback"
         },
         {
           "refId": "B",
-          "expr": "sum(increase(finagent_telemetry_dropped_total[15m]))",
+          "expr": "sum(increase(auronexa_telemetry_dropped_total[15m]))",
           "legendFormat": "dropped records"
         }
       ],

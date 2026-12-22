@@ -32,7 +32,7 @@ financial values · limit-breach anchor · VaR value · rebalance quantities · 
 
 ## Rules
 
-- Offline by default: fakes for LLMs, MCP, Redis, providers. `FINAGENT_TESTING=1` stops settings
+- Offline by default: fakes for LLMs, MCP, Redis, providers. `AURONEXA_TESTING=1` stops settings
   from reading `.env`.
 - Live tests carry `@pytest.mark.live` and are excluded unless asked for.
 - Frontend: `tsc --noEmit`, `eslint`, Playwright smoke/responsive/streaming tests (Stage 9).

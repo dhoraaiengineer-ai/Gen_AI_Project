@@ -68,7 +68,7 @@ def _make_tool_fn(spec: ToolSpec, registry: ToolRegistry, server: str) -> Any:
 
 
 def build_mcp_server(name: ServerName, registry: ToolRegistry) -> MCPServer:
-    server = MCPServer(f"finagent-{name}", instructions=INSTRUCTIONS[name])
+    server = MCPServer(f"auronexa-{name}", instructions=INSTRUCTIONS[name])
     specs = registry.specs(name)
     for spec in specs:
         server.add_tool(

@@ -14,7 +14,7 @@ from src.agents.base import pct, pct_exact
 DISCLAIMER = "Decision support only — not investment advice. No orders are executed automatically."
 OUT_OF_SCOPE = (
     "I can help with portfolio, market, risk, fraud, research and compliance questions for your "
-    "firm. That question is outside what FinAgent covers."
+    "firm. That question is outside what Auronexa GovernAI covers."
 )
 
 ML_PREFIX = "ML PREDICTION:"

@@ -15,7 +15,7 @@ const geistMono = Geist_Mono({
 });
 
 export const metadata: Metadata = {
-  title: "FinAgent — Multi-Agent Intelligence",
+  title: "Auronexa GovernAI — Multi-Agent Intelligence",
   description: "Finance multi-agent decision support (not investment advice).",
 };
 

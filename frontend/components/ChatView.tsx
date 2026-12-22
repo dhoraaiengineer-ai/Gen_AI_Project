@@ -38,7 +38,7 @@ export function ChatView({ turns, running, onAsk }: { turns: ChatTurn[]; running
       <div className="space-y-6">
         {turns.length === 0 && (
           <div className="rounded-2xl border border-white/10 bg-panel p-6">
-            <h2 className="text-lg font-semibold">Ask FinAgent</h2>
+            <h2 className="text-lg font-semibold">Ask Auronexa GovernAI</h2>
             <p className="mt-1 text-sm text-muted">
               The supervisor routes your question to specialist agents (A2A), which call tools over MCP on your firm&apos;s data.
             </p>

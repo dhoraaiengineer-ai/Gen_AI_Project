@@ -9,7 +9,7 @@ import sys
 import pytest
 
 # Settings read this flag and skip the .env file under test.
-os.environ.setdefault("FINAGENT_TESTING", "1")
+os.environ.setdefault("AURONEXA_TESTING", "1")
 
 
 @pytest.fixture(scope="session")

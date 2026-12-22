@@ -81,7 +81,7 @@ resource "aws_security_group" "redis" {
 
 resource "aws_elasticache_replication_group" "redis" {
   replication_group_id       = "${local.cluster}-redis"
-  description                = "FinAgent rate limits, conversation memory, RAG answer cache"
+  description                = "Auronexa GovernAI rate limits, conversation memory, RAG answer cache"
   engine                     = "redis"
   engine_version             = "7.1"
   node_type                  = "cache.t4g.small"
@@ -99,13 +99,13 @@ resource "aws_elasticache_replication_group" "redis" {
 resource "aws_secretsmanager_secret" "app" {
   for_each                = toset(local.secret_keys)
   name                    = "${local.cluster}/${each.key}"
-  description             = "FinAgent runtime secrets (LLM keys, DATABASE_URL, SUPABASE_*, MCP_SERVICE_TOKEN, METRICS_TOKEN)"
+  description             = "Auronexa GovernAI runtime secrets (LLM keys, DATABASE_URL, SUPABASE_*, MCP_SERVICE_TOKEN, METRICS_TOKEN)"
   recovery_window_in_days = 7
 }
 
 # ------------------------------------------------------------------ CloudWatch
 resource "aws_cloudwatch_log_group" "app" {
-  name              = "/finagent/${var.environment}/app"
+  name              = "/auronexa/${var.environment}/app"
   retention_in_days = var.log_retention_days
 }
 
@@ -157,8 +157,8 @@ resource "aws_db_instance" "postgres" {
   instance_class              = "db.t4g.medium"
   allocated_storage           = 50
   storage_encrypted           = true
-  db_name                     = "finagent"
-  username                    = "finagent"
+  db_name                     = "auronexa"
+  username                    = "auronexa"
   manage_master_user_password = true # password lives in Secrets Manager, never in state
   db_subnet_group_name        = aws_db_subnet_group.postgres[0].name
   multi_az                    = var.environment == "production"

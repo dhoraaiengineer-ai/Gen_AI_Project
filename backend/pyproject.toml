@@ -1,5 +1,5 @@
 [project]
-name = "finagent"
+name = "auronexa-governai"
 version = "0.1.0"
 description = "Multi-agent decision support for portfolio risk, fraud and research at an asset manager."
 readme = "README.md"

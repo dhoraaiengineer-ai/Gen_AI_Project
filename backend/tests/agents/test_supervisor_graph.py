@@ -136,7 +136,7 @@ async def test_out_of_scope_runs_no_agents() -> None:
     report = await runner.run("What is the best pizza topping?", CALLER)
     assert report["intent"] == "out_of_scope"
     assert report["agents"] == [] and tools.calls == [] and recorder.envelopes == []
-    assert "outside what FinAgent covers" in report["sections"]["interpretation"]
+    assert "outside what Auronexa GovernAI covers" in report["sections"]["interpretation"]
 
 
 async def test_finance_question_without_specific_intent_is_not_refused() -> None:

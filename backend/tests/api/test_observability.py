@@ -30,7 +30,7 @@ def test_metrics_open_and_counts_requests_by_route_template() -> None:
         client.get("/health")
         client.get("/api/v1/portfolio/PF-UNKNOWN")  # 401 without a token, templated route
         body = client.get("/metrics").text
-    assert "finagent_http_requests_total" in body
+    assert "auronexa_http_requests_total" in body
     assert 'route="/health"' in body
     assert 'route="/api/v1/portfolio/{portfolio_id}"' in body
     assert "PF-UNKNOWN" not in body  # path parameters never become labels
@@ -42,7 +42,7 @@ def test_metrics_token_required_when_configured() -> None:
         wrong = client.get("/metrics", headers={"Authorization": "Bearer nope"})
         assert wrong.status_code == 401
         ok = client.get("/metrics", headers={"Authorization": "Bearer scrape-secret"})
-        assert ok.status_code == 200 and "finagent_" in ok.text
+        assert ok.status_code == 200 and "auronexa_" in ok.text
 
 
 def test_spans_are_noops_when_tracing_is_off() -> None:

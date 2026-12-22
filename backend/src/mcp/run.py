@@ -78,7 +78,7 @@ async def serve(names: list[ServerName], settings: Settings, host: str) -> None:
     token = settings.mcp_service_token
     if token is None:
         raise SystemExit("MCP_SERVICE_TOKEN is required to serve MCP over HTTP")
-    configure_tracing(settings.otel_exporter_otlp_endpoint, f"finagent-mcp-{'-'.join(names)}")
+    configure_tracing(settings.otel_exporter_otlp_endpoint, f"auronexa-mcp-{'-'.join(names)}")
     container = Container.build(settings)
     container.serves_tools = True  # warm models even though MCP_TRANSPORT=http is set
     try:
@@ -103,7 +103,7 @@ async def serve(names: list[ServerName], settings: Settings, host: str) -> None:
 
 
 def main() -> int:
-    parser = argparse.ArgumentParser(description="Serve FinAgent MCP servers over HTTP.")
+    parser = argparse.ArgumentParser(description="Serve Auronexa GovernAI MCP servers over HTTP.")
     parser.add_argument("server", choices=[*SERVERS, "all"])
     parser.add_argument("--host", default="127.0.0.1", help="0.0.0.0 inside containers")
     args = parser.parse_args()

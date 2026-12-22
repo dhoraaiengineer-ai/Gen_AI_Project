@@ -19,7 +19,7 @@ from src.core.context import accept_request_id, new_trace_id, request_id_var, tr
 from src.core.metrics import HTTP_LATENCY, HTTP_REQUESTS
 from src.core.tracing import request_span
 
-logger = logging.getLogger("finagent.access")
+logger = logging.getLogger("auronexa.access")
 
 _TRACEPARENT_RE = re.compile(r"^[0-9a-f]{2}-([0-9a-f]{32})-[0-9a-f]{16}-[0-9a-f]{2}$")
 _QUIET_PATHS = frozenset({"/health", "/health/ready", "/metrics"})

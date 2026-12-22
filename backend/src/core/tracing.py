@@ -19,7 +19,7 @@ from opentelemetry.trace.propagation.tracecontext import TraceContextTextMapProp
 
 logger = logging.getLogger(__name__)
 
-_tracer = trace.get_tracer("finagent")  # proxy: real spans once a provider is installed
+_tracer = trace.get_tracer("auronexa")  # proxy: real spans once a provider is installed
 _propagator = TraceContextTextMapPropagator()
 _state = {"enabled": False}
 

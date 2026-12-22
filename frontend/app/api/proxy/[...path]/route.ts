@@ -45,7 +45,7 @@ async function forward(request: NextRequest, ctx: { params: Promise<{ path: stri
       ...(hasBody ? { duplex: "half" } : {}),
     } as RequestInit);
   } catch {
-    return error(502, "api_unreachable", "The FinAgent API is unreachable.");
+    return error(502, "api_unreachable", "The Auronexa GovernAI API is unreachable.");
   }
   const out = new Headers();
   for (const name of RESPONSE_HEADERS) {

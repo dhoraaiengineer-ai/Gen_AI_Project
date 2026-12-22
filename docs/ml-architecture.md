@@ -53,7 +53,7 @@ Every output carries: "Forecasts are estimates, not guarantees."
 
 ## MLflow
 
-- Experiments: `finagent-fraud`, `finagent-risk`, `finagent-prediction`.
+- Experiments: `auronexa-fraud`, `auronexa-risk`, `auronexa-prediction`.
 - Logged: parameters, metrics, feature list, data hash, confusion matrix/PR curve images, model.
 - Registry: models registered as `fraud-lgbm`, `risk-lgbm`, `forecast-lgbm`; serving loads a pinned
   version (`ML_FRAUD_MODEL_VERSION` etc.), recorded on every prediction row and audit entry.

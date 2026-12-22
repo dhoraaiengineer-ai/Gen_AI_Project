@@ -5,8 +5,8 @@ data "aws_availability_zones" "available" {
 locals {
   azs         = slice(data.aws_availability_zones.available.names, 0, 3)
   cluster     = "${var.name}-${var.environment}"
-  repos       = ["finagent-backend", "finagent-frontend"]
-  secret_keys = ["app"] # one JSON secret, synced into the `finagent-secrets` Kubernetes Secret
+  repos       = ["auronexa-backend", "auronexa-frontend"]
+  secret_keys = ["app"] # one JSON secret, synced into the `auronexa-secrets` Kubernetes Secret
 }
 
 # ------------------------------------------------------------------ network

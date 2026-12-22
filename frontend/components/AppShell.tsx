@@ -34,7 +34,7 @@ export function AppShell({ me, onSignOut, children }: { me: Me; onSignOut: () =>
         className={`fixed inset-y-0 left-0 z-30 w-60 shrink-0 border-r border-white/10 bg-panel p-4 transition-transform lg:static lg:translate-x-0 ${open ? "translate-x-0" : "-translate-x-full"}`}
       >
         <div className="mb-6">
-          <div className="text-lg font-semibold tracking-tight">FinAgent</div>
+          <div className="text-lg font-semibold tracking-tight">Auronexa GovernAI</div>
           <div className="text-xs text-muted">Multi-agent intelligence</div>
         </div>
         <nav aria-label="Main" className="space-y-1">

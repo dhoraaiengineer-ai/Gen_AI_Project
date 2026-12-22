@@ -54,7 +54,9 @@ _ADVICE = re.compile(
     r"\b(you should|i recommend (that )?you|i advise you to|you must)\s+(buy|sell|invest|short)\b",
     re.IGNORECASE,
 )
-EXECUTION_NOTE = "FinAgent never executes trades: any order is a draft that needs human approval."
+EXECUTION_NOTE = (
+    "Auronexa GovernAI never executes trades: any order is a draft that needs human approval."
+)
 BLOCK_MESSAGES = {
     "empty": "Please enter a question.",
     "too_long": "The question is too long; please shorten it.",
@@ -62,7 +64,7 @@ BLOCK_MESSAGES = {
     "not processed.",
     "secret": "The message appears to contain a credential or secret; it was not processed or "
     "stored. Please remove it and rotate the credential.",
-    "prohibited": "FinAgent can't help with requests that facilitate market abuse, money "
+    "prohibited": "Auronexa GovernAI can't help with requests that facilitate market abuse, money "
     "laundering or evading fraud controls.",
 }
 

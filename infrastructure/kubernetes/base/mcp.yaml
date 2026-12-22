@@ -22,12 +22,12 @@ spec:
         fsGroup: 10001
       containers:
         - name: mcp
-          image: finagent-backend
+          image: auronexa-backend
           args: ["python", "-m", "src.mcp.run", "market", "--host", "0.0.0.0"]
           ports: [{name: http, containerPort: 8021}]
           envFrom:
-            - configMapRef: {name: finagent-config}
-            - secretRef: {name: finagent-secrets}
+            - configMapRef: {name: auronexa-config}
+            - secretRef: {name: auronexa-secrets}
           resources:
             requests: {cpu: 100m, memory: 512Mi}
             limits: {cpu: "1", memory: 1Gi}
@@ -95,12 +95,12 @@ spec:
         fsGroup: 10001
       containers:
         - name: mcp
-          image: finagent-backend
+          image: auronexa-backend
           args: ["python", "-m", "src.mcp.run", "finance", "--host", "0.0.0.0"]
           ports: [{name: http, containerPort: 8022}]
           envFrom:
-            - configMapRef: {name: finagent-config}
-            - secretRef: {name: finagent-secrets}
+            - configMapRef: {name: auronexa-config}
+            - secretRef: {name: auronexa-secrets}
           resources:
             requests: {cpu: 100m, memory: 512Mi}
             limits: {cpu: "1", memory: 1Gi}
@@ -168,12 +168,12 @@ spec:
         fsGroup: 10001
       containers:
         - name: mcp
-          image: finagent-backend
+          image: auronexa-backend
           args: ["python", "-m", "src.mcp.run", "risk", "--host", "0.0.0.0"]
           ports: [{name: http, containerPort: 8023}]
           envFrom:
-            - configMapRef: {name: finagent-config}
-            - secretRef: {name: finagent-secrets}
+            - configMapRef: {name: auronexa-config}
+            - secretRef: {name: auronexa-secrets}
           resources:
             requests: {cpu: 100m, memory: 512Mi}
             limits: {cpu: "1", memory: 1Gi}
@@ -241,12 +241,12 @@ spec:
         fsGroup: 10001
       containers:
         - name: mcp
-          image: finagent-backend
+          image: auronexa-backend
           args: ["python", "-m", "src.mcp.run", "research", "--host", "0.0.0.0"]
           ports: [{name: http, containerPort: 8024}]
           envFrom:
-            - configMapRef: {name: finagent-config}
-            - secretRef: {name: finagent-secrets}
+            - configMapRef: {name: auronexa-config}
+            - secretRef: {name: auronexa-secrets}
           resources:
             requests: {cpu: 500m, memory: 1536Mi}
             limits: {cpu: "2", memory: 3Gi}
@@ -314,12 +314,12 @@ spec:
         fsGroup: 10001
       containers:
         - name: mcp
-          image: finagent-backend
+          image: auronexa-backend
           args: ["python", "-m", "src.mcp.run", "portfolio", "--host", "0.0.0.0"]
           ports: [{name: http, containerPort: 8025}]
           envFrom:
-            - configMapRef: {name: finagent-config}
-            - secretRef: {name: finagent-secrets}
+            - configMapRef: {name: auronexa-config}
+            - secretRef: {name: auronexa-secrets}
           resources:
             requests: {cpu: 100m, memory: 512Mi}
             limits: {cpu: "1", memory: 1Gi}
@@ -387,12 +387,12 @@ spec:
         fsGroup: 10001
       containers:
         - name: mcp
-          image: finagent-backend
+          image: auronexa-backend
           args: ["python", "-m", "src.mcp.run", "ml", "--host", "0.0.0.0"]
           ports: [{name: http, containerPort: 8026}]
           envFrom:
-            - configMapRef: {name: finagent-config}
-            - secretRef: {name: finagent-secrets}
+            - configMapRef: {name: auronexa-config}
+            - secretRef: {name: auronexa-secrets}
           resources:
             requests: {cpu: 500m, memory: 1536Mi}
             limits: {cpu: "2", memory: 3Gi}

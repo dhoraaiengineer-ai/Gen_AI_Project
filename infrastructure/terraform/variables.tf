@@ -18,7 +18,7 @@ variable "environment" {
 variable "name" {
   description = "Resource name prefix."
   type        = string
-  default     = "finagent"
+  default     = "auronexa"
 }
 
 variable "vpc_cidr" {
@@ -52,7 +52,7 @@ variable "node_max" {
 variable "github_repository" {
   description = "owner/repo allowed to assume the CI/CD role via GitHub OIDC."
   type        = string
-  default     = "OWNER/finagent"
+  default     = "OWNER/auronexa"
 }
 
 variable "enable_opensearch" {

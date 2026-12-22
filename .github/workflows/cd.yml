@@ -43,7 +43,7 @@ jobs:
           context: .
           file: backend/Dockerfile
           push: true
-          tags: ${{ steps.ecr.outputs.registry }}/finagent-backend:${{ github.sha }}
+          tags: ${{ steps.ecr.outputs.registry }}/auronexa-backend:${{ github.sha }}
       - name: Build + push frontend
         uses: docker/build-push-action@v6
         with:
@@ -52,31 +52,31 @@ jobs:
           build-args: |
             SUPABASE_URL=${{ vars.SUPABASE_URL }}
             SUPABASE_PUBLISHABLE_KEY=${{ vars.SUPABASE_PUBLISHABLE_KEY }}
-          tags: ${{ steps.ecr.outputs.registry }}/finagent-frontend:${{ github.sha }}
+          tags: ${{ steps.ecr.outputs.registry }}/auronexa-frontend:${{ github.sha }}
       - name: Kubeconfig
         run: aws eks update-kubeconfig --name "${{ vars.EKS_CLUSTER }}" --region "$AWS_REGION"
       - name: Sync secrets from Secrets Manager
         run: |
-          kubectl create namespace finagent --dry-run=client -o yaml | kubectl apply -f -
+          kubectl create namespace auronexa --dry-run=client -o yaml | kubectl apply -f -
           aws secretsmanager get-secret-value --secret-id "${{ vars.EKS_CLUSTER }}/app" \
             --query SecretString --output text > /tmp/app.json
           python3 -c "import json;[print(f'{k}={v}') for k,v in json.load(open('/tmp/app.json')).items()]" > /tmp/app.env
-          kubectl -n finagent create secret generic finagent-secrets --from-env-file=/tmp/app.env \
+          kubectl -n auronexa create secret generic auronexa-secrets --from-env-file=/tmp/app.env \
             --dry-run=client -o yaml | kubectl apply -f -
           rm -f /tmp/app.json /tmp/app.env
       - name: Set image tags
         working-directory: infrastructure/kubernetes/overlays/production
         run: |
           kustomize edit set image \
-            finagent-backend=${{ steps.ecr.outputs.registry }}/finagent-backend:${{ github.sha }} \
-            finagent-frontend=${{ steps.ecr.outputs.registry }}/finagent-frontend:${{ github.sha }}
+            auronexa-backend=${{ steps.ecr.outputs.registry }}/auronexa-backend:${{ github.sha }} \
+            auronexa-frontend=${{ steps.ecr.outputs.registry }}/auronexa-frontend:${{ github.sha }}
       - name: Migrate, then roll out
         run: |
           kubectl kustomize infrastructure/kubernetes/overlays/production > /tmp/all.yaml
-          kubectl -n finagent delete job migrate --ignore-not-found
+          kubectl -n auronexa delete job migrate --ignore-not-found
           kubectl apply -f /tmp/all.yaml --selector app.kubernetes.io/name=migrate
-          kubectl -n finagent wait --for=condition=complete job/migrate --timeout=600s
+          kubectl -n auronexa wait --for=condition=complete job/migrate --timeout=600s
           kubectl apply -f /tmp/all.yaml
           for d in api frontend mcp-market mcp-finance mcp-risk mcp-research mcp-portfolio mcp-ml; do
-            kubectl -n finagent rollout status deployment/$d --timeout=600s
+            kubectl -n auronexa rollout status deployment/$d --timeout=600s
           done

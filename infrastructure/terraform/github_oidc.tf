@@ -68,7 +68,7 @@ resource "aws_iam_role_policy" "github_cd" {
   policy = data.aws_iam_policy_document.github_cd.json
 }
 
-# Cluster access for the CD role, scoped to the finagent namespace.
+# Cluster access for the CD role, scoped to the auronexa namespace.
 resource "aws_eks_access_entry" "github_cd" {
   cluster_name  = module.eks.cluster_name
   principal_arn = aws_iam_role.github_cd.arn
@@ -81,6 +81,6 @@ resource "aws_eks_access_policy_association" "github_cd" {
 
   access_scope {
     type       = "namespace"
-    namespaces = ["finagent"]
+    namespaces = ["auronexa"]
   }
 }

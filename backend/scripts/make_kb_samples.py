@@ -55,7 +55,7 @@ def _pdf(pages: list[list[str]], title: str) -> bytes:
     if add(f"<< /Type /Pages /Kids [{kids}] /Count {len(page_ids)} >>") != pages_id:
         raise RuntimeError("PDF object numbering mismatch")
     catalog = add(f"<< /Type /Catalog /Pages {pages_id} 0 R >>")
-    info = add(f"<< /Title ({title}) /Producer (FinAgent samples) >>")
+    info = add(f"<< /Title ({title}) /Producer (Auronexa GovernAI samples) >>")
     out = io.BytesIO()
     out.write(b"%PDF-1.4\n")
     offsets = []

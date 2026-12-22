@@ -38,10 +38,10 @@ ANCHORS: list[tuple[str, str, str, str, str, float, float, float]] = [
     ("MRDN", "Meridian Biotherapeutics", "Health Care", "Biotechnology", "equity", 58.0, 0.90, 0.9),
     ("ACME", "Acme Robotics Inc.", "Industrials", "Industrial automation", "equity", 134.0, 1.05, 0.9),
     ("NOVR", "Novara Automation Corp.", "Industrials", "Industrial automation", "equity", 121.0, 1.00, 0.9),
-    ("BNDG", "FinAgent Global Aggregate Bond ETF", "Fixed Income", "Aggregate bonds", "etf", 50.0, 0.05, 0.3),
-    ("BNDT", "FinAgent Treasury 7-10Y ETF", "Fixed Income", "Government bonds", "etf", 95.0, -0.05, 0.3),
-    ("BNDC", "FinAgent Corporate Credit ETF", "Fixed Income", "Investment-grade credit", "etf", 108.0, 0.15, 0.3),
-    ("GLDX", "FinAgent Physical Gold Trust", "Diversified", "Gold", "commodity", 185.0, 0.10, 0.5),
+    ("BNDG", "Auronexa Global Aggregate Bond ETF", "Fixed Income", "Aggregate bonds", "etf", 50.0, 0.05, 0.3),
+    ("BNDT", "Auronexa Treasury 7-10Y ETF", "Fixed Income", "Government bonds", "etf", 95.0, -0.05, 0.3),
+    ("BNDC", "Auronexa Corporate Credit ETF", "Fixed Income", "Investment-grade credit", "etf", 108.0, 0.15, 0.3),
+    ("GLDX", "Auronexa Physical Gold Trust", "Diversified", "Gold", "commodity", 185.0, 0.10, 0.5),
 ]  # fmt: skip
 
 SECTOR_PROFILE: dict[str, tuple[float, float]] = {
@@ -203,7 +203,7 @@ def build_instruments(rng: np.random.Generator) -> list[InstrumentSpec]:
         InstrumentSpec(
             id=N_INSTRUMENTS,
             ticker=BENCHMARK_TICKER,
-            name="FinAgent Global Equity Index",
+            name="Auronexa Global Equity Index",
             sector="Diversified",
             industry="Equity index",
             asset_class="index",

@@ -265,7 +265,7 @@ def _second_tenant(
                 None,
                 "welcome",
                 "info",
-                "Welcome to FinAgent",
+                "Welcome to Auronexa GovernAI",
                 "Your workspace is ready.",
                 "/",
             )

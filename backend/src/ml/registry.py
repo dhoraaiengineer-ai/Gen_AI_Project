@@ -31,9 +31,9 @@ MODEL_FILE = "model.joblib"
 CARD_FILE = "card.json"
 REGISTRY_NAMES = {"fraud": "fraud-lgbm", "risk": "risk-lgbm", "prediction": "forecast-lgbm"}
 EXPERIMENTS = {
-    "fraud": "finagent-fraud",
-    "risk": "finagent-risk",
-    "prediction": "finagent-prediction",
+    "fraud": "auronexa-fraud",
+    "risk": "auronexa-risk",
+    "prediction": "auronexa-prediction",
 }
 
 

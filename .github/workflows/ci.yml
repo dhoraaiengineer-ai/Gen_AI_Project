@@ -58,14 +58,14 @@ jobs:
       postgres:
         image: pgvector/pgvector:pg17
         env:
-          POSTGRES_PASSWORD: finagent_ci
-          POSTGRES_DB: finagent
+          POSTGRES_PASSWORD: auronexa_ci
+          POSTGRES_DB: auronexa
         ports: ["5440:5432"]
         options: >-
           --health-cmd "pg_isready -U postgres" --health-interval 5s --health-timeout 3s
           --health-retries 20
     env:
-      TEST_DATABASE_URL: postgresql+psycopg://postgres:finagent_ci@127.0.0.1:5440/finagent
+      TEST_DATABASE_URL: postgresql+psycopg://postgres:auronexa_ci@127.0.0.1:5440/auronexa
     defaults:
       run:
         working-directory: backend
@@ -138,7 +138,7 @@ jobs:
         with:
           context: .
           file: backend/Dockerfile
-          tags: finagent-backend:ci
+          tags: auronexa-backend:ci
           load: true
           cache-from: type=gha,scope=backend
           cache-to: type=gha,mode=max,scope=backend
@@ -146,7 +146,7 @@ jobs:
         uses: docker/build-push-action@v6
         with:
           context: frontend
-          tags: finagent-frontend:ci
+          tags: auronexa-frontend:ci
           load: true
           cache-from: type=gha,scope=frontend
           cache-to: type=gha,mode=max,scope=frontend
@@ -154,19 +154,19 @@ jobs:
         run: |
           docker run -d --name api --read-only --tmpfs /tmp --cap-drop ALL \
             -e DATABASE_URL=postgresql+psycopg://x:y@127.0.0.1:1/none -e REDIS_ENABLED=false \
-            -p 8020:8020 finagent-backend:ci
+            -p 8020:8020 auronexa-backend:ci
           docker run -d --name mcp --read-only --tmpfs /tmp --cap-drop ALL \
             -e DATABASE_URL=postgresql+psycopg://x:y@127.0.0.1:1/none -e REDIS_ENABLED=false \
-            -e MCP_SERVICE_TOKEN=ci-token -p 8021:8021 finagent-backend:ci \
+            -e MCP_SERVICE_TOKEN=ci-token -p 8021:8021 auronexa-backend:ci \
             python -m src.mcp.run market --host 0.0.0.0
           for i in $(seq 1 60); do curl -fsS localhost:8020/health && curl -fsS localhost:8021/health && break; sleep 2; done
           test "$(docker exec api id -u)" = "10001"
-          curl -fsS localhost:8020/metrics | grep -q finagent_http_requests_total
+          curl -fsS localhost:8020/metrics | grep -q auronexa_http_requests_total
           test "$(curl -s -o /dev/null -w '%{http_code}' -X POST localhost:8021/mcp)" = "401"
       - name: Image scan
         uses: aquasecurity/trivy-action@0.33.1
         with:
-          image-ref: finagent-backend:ci
+          image-ref: auronexa-backend:ci
           severity: CRITICAL
           ignore-unfixed: true
           exit-code: "1"

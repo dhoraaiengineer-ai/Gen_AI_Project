@@ -6,13 +6,13 @@ global:
 rule_files: ["/etc/prometheus/alerts.yml"]
 
 scrape_configs:
-  - job_name: finagent-api
+  - job_name: auronexa-api
     metrics_path: /metrics
     static_configs:
       - targets: ["api:8020"]
         labels: {service: api}
   # Each MCP server is its own process: tool calls, tool latency and ML inference happen there.
-  - job_name: finagent-mcp
+  - job_name: auronexa-mcp
     metrics_path: /metrics
     static_configs:
       - targets: ["mcp-market:8021"]

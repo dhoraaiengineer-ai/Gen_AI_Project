@@ -10,7 +10,7 @@ from datetime import date
 
 from src.core.ports import NewsItem
 
-_SOURCE = "FinAgent Demo Wire (fictional)"
+_SOURCE = "Auronexa Demo Wire (fictional)"
 
 
 def _item(
@@ -48,7 +48,7 @@ NEWS: tuple[NewsItem, ...] = (
           "Enterprise software spending surveys point to stable budgets into next year.",
           0.2, "cloud-steady"),
     _item(date(2026, 9, 28), (), "Global equities end September higher; technology leads volatility",
-          "The FinAgent Global Equity Index rose for the month while technology and semiconductors saw the widest swings.",
+          "The Auronexa Global Equity Index rose for the month while technology and semiconductors saw the widest swings.",
           0.1, "markets-september"),
 )  # fmt: skip
 

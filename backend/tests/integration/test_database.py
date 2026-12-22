@@ -1,7 +1,7 @@
 """Database integration: migrations at head, RLS everywhere, seed loaded, anchors visible in SQL.
 
 Runs only when ``TEST_DATABASE_URL`` points at a migrated and seeded database, e.g. the local
-container: ``postgresql+psycopg://postgres:finagent_local@127.0.0.1:5440/finagent``.
+container: ``postgresql+psycopg://postgres:auronexa_local@127.0.0.1:5440/auronexa``.
 """
 
 from __future__ import annotations

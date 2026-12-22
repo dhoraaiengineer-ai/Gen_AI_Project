@@ -1,4 +1,4 @@
-// Model: typed API client for the FinAgent backend (bearer token from Supabase).
+// Model: typed API client for the Auronexa GovernAI backend (bearer token from Supabase).
 // Requests go through the same-origin proxy by default (lib/config.ts); mock mode uses fixtures.
 import { API_BASE, API_MODE } from "@/lib/config";
 import { mockApi } from "@/lib/mock";
@@ -56,7 +56,7 @@ async function request<T>(path: string, token: string, init?: RequestInit): Prom
       },
     });
   } catch {
-    throw new ApiError("The FinAgent API is unreachable. Is it running on port 8020?", 0);
+    throw new ApiError("The Auronexa GovernAI API is unreachable. Is it running on port 8020?", 0);
   }
   if (!response.ok) throw await failure(response);
   return (await response.json()) as T;
@@ -128,7 +128,7 @@ export const api = {
       });
     } catch (e) {
       if ((e as Error).name === "AbortError") return;
-      throw new ApiError("The FinAgent API is unreachable. Is it running on port 8020?", 0);
+      throw new ApiError("The Auronexa GovernAI API is unreachable. Is it running on port 8020?", 0);
     }
     if (!response.ok || !response.body) throw await failure(response);
     const reader = response.body.getReader();

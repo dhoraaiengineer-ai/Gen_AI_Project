@@ -1,6 +1,6 @@
-# FinAgent UI (Next.js 16)
+# Auronexa GovernAI UI (Next.js 16)
 
-Enterprise UI for FinAgent. Model-View-Presenter (ADR-025): `lib/` holds the model (API client,
+Enterprise UI for Auronexa GovernAI. Model-View-Presenter (ADR-025): `lib/` holds the model (API client,
 mock fixtures, formatting), `presenters/` the hooks that load and shape data, `components/` and
 `app/` the views. The UI never computes financial numbers; it formats what the API returns.
 

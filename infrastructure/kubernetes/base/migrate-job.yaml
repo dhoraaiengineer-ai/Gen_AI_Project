@@ -15,11 +15,11 @@ spec:
       automountServiceAccountToken: false
       containers:
         - name: migrate
-          image: finagent-backend
+          image: auronexa-backend
           args: ["alembic", "upgrade", "head"]
           envFrom:
-            - configMapRef: {name: finagent-config}
-            - secretRef: {name: finagent-secrets}
+            - configMapRef: {name: auronexa-config}
+            - secretRef: {name: auronexa-secrets}
           resources:
             requests: {cpu: 100m, memory: 256Mi}
             limits: {cpu: "1", memory: 1Gi}

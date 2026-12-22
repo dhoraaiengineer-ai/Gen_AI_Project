@@ -1,4 +1,4 @@
-"""Log an evaluation suite to MLflow (experiment ``finagent-evaluation``)."""
+"""Log an evaluation suite to MLflow (experiment ``auronexa-evaluation``)."""
 
 from __future__ import annotations
 
@@ -13,7 +13,7 @@ def log_suite(
     import mlflow  # noqa: PLC0415 - slow import; only the evaluation runner needs it
 
     mlflow.set_tracking_uri(tracking_uri)
-    mlflow.set_experiment("finagent-evaluation")
+    mlflow.set_experiment("auronexa-evaluation")
     with mlflow.start_run(run_name=suite) as run:
         mlflow.log_params({k: str(v)[:250] for k, v in params.items()})
         metrics = {

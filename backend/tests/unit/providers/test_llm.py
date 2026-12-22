@@ -108,10 +108,10 @@ def fresh_breakers() -> Iterator[None]:
 
 
 def test_success_returns_message_and_records_usage() -> None:
-    before = metric("finagent_llm_tokens_total", model="euri:gpt-4.1-mini", direction="in")
+    before = metric("auronexa_llm_tokens_total", model="euri:gpt-4.1-mini", direction="in")
     reply = model(FakeServer(ok(completion("Hi there")))).invoke([HumanMessage("hello")])
     assert reply.content == "Hi there"
-    after = metric("finagent_llm_tokens_total", model="euri:gpt-4.1-mini", direction="in")
+    after = metric("auronexa_llm_tokens_total", model="euri:gpt-4.1-mini", direction="in")
     assert after - before == 11
 
 
@@ -210,10 +210,10 @@ def test_streaming_yields_tokens() -> None:
 def test_fallback_chain_moves_to_next_model_and_counts_it() -> None:
     primary = model(FakeServer(err(429, "quota exceeded")), has_fallback=True)
     backup = model(FakeServer(ok(completion("from groq"))), key="groq:openai/gpt-oss-120b")
-    before = metric("finagent_llm_fallbacks_total", from_model="euri:gpt-4.1-mini")
+    before = metric("auronexa_llm_fallbacks_total", from_model="euri:gpt-4.1-mini")
     chain = primary.with_fallbacks([backup], exceptions_to_handle=(QuotaExceeded,))
     assert chain.invoke([HumanMessage("hi")]).content == "from groq"
-    assert metric("finagent_llm_fallbacks_total", from_model="euri:gpt-4.1-mini") - before == 1
+    assert metric("auronexa_llm_fallbacks_total", from_model="euri:gpt-4.1-mini") - before == 1
 
 
 # ---------------------------------------------------------------- factory

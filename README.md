@@ -1,4 +1,9 @@
-# FinAgent — Finance Multi-Agent Intelligence Platform
+# Auronexa GovernAI — Enterprise Agentic RAG & AI Governance Platform
+
+> **Migration in progress.** This repository is evolving from *FinAgent*, a finance multi-agent
+> platform, into Auronexa GovernAI (decisions: `docs/decisions/ADR-039-auronexa-migration-decisions.md`;
+> local stack: `docs/runbooks/local-stack.md`). The description below is the existing finance
+> functionality, kept as an optional domain pack.
 
 A production-style multi-agent system for an asset manager's **portfolio, risk, fraud, research and compliance**
 teams. A **LangGraph supervisor** understands a question, plans which specialist agents to run, runs independent
@@ -384,7 +389,7 @@ INTERPRETATION · RECOMMENDATION · ASSUMPTION · UNCERTAINTY**; predictions are
 - **Traces** (OpenTelemetry, OTLP/HTTP, off unless `OTEL_EXPORTER_OTLP_ENDPOINT` is set): spans per request, A2A
   call, agent run and tool call. The request span's trace id is the app trace id, so logs, A2A envelopes, audit rows
   and Jaeger share one id.
-- **Grafana** dashboard (`monitoring/dashboards/finagent-overview.json`, 20 panels) and **11 Prometheus alert
+- **Grafana** dashboard (`monitoring/dashboards/auronexa-overview.json`, 20 panels) and **11 Prometheus alert
   rules** (target down, 5xx rate, slow reads, open circuits, LLM errors and spend, agent failures, tool timeouts,
   MCP transport errors, permission denials, dropped records).
 
@@ -518,7 +523,7 @@ cd backend
 uv run pytest -q                                 # offline: fakes only, never reads .env
 uv run ruff check . && uv run ruff format --check .
 uv run mypy src                                  # strict
-TEST_DATABASE_URL=postgresql+psycopg://postgres:finagent_local@127.0.0.1:5440/finagent uv run pytest  # + DB tests
+TEST_DATABASE_URL=postgresql+psycopg://postgres:auronexa_local@127.0.0.1:5440/auronexa uv run pytest  # + DB tests
 cd ../frontend && npm run typecheck && npm run lint && npm run test:e2e         # Playwright, mock mode
 ```
 

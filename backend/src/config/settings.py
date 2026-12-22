@@ -1,7 +1,7 @@
 """Application settings from environment variables.
 
 Every setting is documented in ``.env.example``. Secrets are ``SecretStr`` so they never appear in
-logs or reprs. Under test (``FINAGENT_TESTING=1``) the ``.env`` file is not read, so tests are
+logs or reprs. Under test (``AURONEXA_TESTING=1``) the ``.env`` file is not read, so tests are
 hermetic and never depend on the developer's keys.
 """
 
@@ -20,7 +20,7 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 logger = logging.getLogger(__name__)
 
 KNOWN_PROVIDERS = frozenset({"euri", "gemini", "groq", "openai", "anthropic", "bedrock"})
-TESTING_FLAG = "FINAGENT_TESTING"
+TESTING_FLAG = "AURONEXA_TESTING"
 
 
 class ModelSpec(BaseModel, frozen=True):
@@ -188,9 +188,9 @@ class Settings(BaseSettings):
     # --- observability
     langsmith_tracing: bool = False
     langsmith_api_key: SecretStr | None = None
-    langsmith_project: str = "finagent"
+    langsmith_project: str = "auronexa"
     otel_exporter_otlp_endpoint: str | None = None
-    otel_service_name: str = "finagent-api"
+    otel_service_name: str = "auronexa-api"
     metrics_token: SecretStr | None = None  # set → GET /metrics requires this bearer token
 
     # --- AWS (not needed locally)

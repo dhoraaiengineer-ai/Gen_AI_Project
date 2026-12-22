@@ -30,7 +30,7 @@ export function LoginView({ onSignIn, onMock, error }: Props) {
     <main className="flex min-h-screen items-center justify-center px-4">
       <div className="w-full max-w-sm space-y-4 rounded-2xl border border-white/10 bg-panel p-8 shadow-xl">
         <div>
-          <h1 className="text-2xl font-semibold tracking-tight">FinAgent</h1>
+          <h1 className="text-2xl font-semibold tracking-tight">Auronexa GovernAI</h1>
           <p className="mt-1 text-sm text-muted">Finance Multi-Agent Intelligence Platform</p>
         </div>
         {API_MODE === "mock" ? (

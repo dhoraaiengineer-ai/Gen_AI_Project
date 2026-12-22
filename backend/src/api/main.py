@@ -30,7 +30,7 @@ from src.core.tracing import configure_tracing
 
 logger = logging.getLogger(__name__)
 
-APP_TITLE = "FinAgent API"
+APP_TITLE = "Auronexa GovernAI API"
 APP_VERSION = "0.1.0"
 
 
