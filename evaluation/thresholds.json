@@ -1,0 +1,27 @@
+{
+  "_comment": "Minimum metric values for an evaluation run to pass (ADR-047). Only passed runs can be evidence for a model approval. Keys missing from a run's metrics are skipped (e.g. answer metrics on a retrieval-only run).",
+  "routing": {
+    "routing_accuracy": 0.9,
+    "entity_accuracy": 0.9
+  },
+  "chunking": {
+    "best_evidence_recall_at_5": 0.9
+  },
+  "rag": {
+    "recall_at_5": 0.9,
+    "mrr": 0.8,
+    "context_recall": 0.85,
+    "faithfulness": 0.85,
+    "answer_relevancy": 0.85,
+    "refusal_accuracy": 0.9,
+    "citation_validity": 0.95,
+    "citation_accuracy": 0.85,
+    "judge_faithfulness": 4.0,
+    "judge_relevance": 4.0
+  },
+  "tools": {
+    "agent_selection_f1": 0.9,
+    "required_tool_recall": 0.9,
+    "agent_success_rate": 0.9
+  }
+}

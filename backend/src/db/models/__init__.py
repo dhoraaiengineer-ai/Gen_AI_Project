@@ -11,6 +11,7 @@ from src.db.models.agents import (
     Notification,
     NotificationRead,
 )
+from src.db.models.governance import EvaluationRun, ModelHistory, ModelRecord
 from src.db.models.knowledge import (
     Document,
     DocumentChunk,
@@ -41,6 +42,7 @@ __all__ = [
     "Document",
     "DocumentChunk",
     "DocumentVersion",
+    "EvaluationRun",
     "FinancialStatement",
     "FraudPrediction",
     "Holding",
@@ -51,6 +53,8 @@ __all__ = [
     "McpToolCall",
     "Message",
     "MlPrediction",
+    "ModelHistory",
+    "ModelRecord",
     "Notification",
     "NotificationRead",
     "Order",

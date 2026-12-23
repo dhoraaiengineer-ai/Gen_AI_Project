@@ -74,6 +74,7 @@ async def run(folder: Path, tenant: str, uploader_email: str) -> int:
     container = Container.build(settings, db_credentials=vault.credentials if vault else None)
     submitted: dict[str, str] = {}
     try:
+        await container.start_model_registry(background=False)  # approved models only
         with tenant_scope(TENANTS[tenant]):
             for path in files:
                 result = await container.intake.submit(

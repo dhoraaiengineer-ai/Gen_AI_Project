@@ -4,7 +4,8 @@ Retrieval: Recall@k, MRR, nDCG@k, context precision/recall. Classification: accu
 precision/recall/F1, macro-F1, confusion. Tool selection: precision/recall/F1 of called vs expected
 tools. Answers (RAGAS-style, computed without an LLM): faithfulness = share of factual sentences
 that are cited and whose figures appear in the cited text; answer relevancy = share of expected key
-facts present; refusal accuracy.
+facts present; refusal accuracy. Citations: validity = share of [n] markers that point to a passage
+that was provided; source accuracy = the answer cites the document that holds the answer.
 """
 
 from __future__ import annotations
@@ -143,3 +144,25 @@ def answer_relevancy(answer: str, must_contain: Sequence[str]) -> float:
         return 1.0
     text = answer.lower()
     return mean(1.0 if item.lower() in text else 0.0 for item in must_contain)
+
+
+# ----------------------------------------------------------------------------- citations
+def cited(answer: str) -> list[int]:
+    """Every [n] marker in the answer, in order (duplicates kept)."""
+    return [int(c) for c in _CITE.findall(answer)]
+
+
+def citation_validity(answer: str, n_documents: int) -> float:
+    """Share of [n] markers that point to one of the ``n_documents`` provided (1.0 when the
+    answer has none: uncited claims are what ``faithfulness`` measures)."""
+    markers = cited(answer)
+    if not markers:
+        return 1.0
+    return mean(1.0 if 1 <= m <= n_documents else 0.0 for m in markers)
+
+
+def citation_source_accuracy(answer: str, citations: Sequence[str], relevant_source: str) -> float:
+    """1.0 when at least one valid citation points into ``relevant_source`` (citations are the
+    "source, location" labels in [n] order), else 0.0."""
+    valid = {m for m in cited(answer) if 1 <= m <= len(citations)}
+    return 1.0 if any(citations[m - 1].startswith(relevant_source) for m in valid) else 0.0

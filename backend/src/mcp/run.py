@@ -90,6 +90,7 @@ async def serve(names: list[ServerName], settings: Settings, host: str) -> None:
     if vault is not None:
         vault.start()
     try:
+        await container.start_model_registry()  # approved models only (ADR-047)
         if {"ml", "research"} & set(names):  # ML models / cross-encoder live here
             await container.warm_up()
         servers = [

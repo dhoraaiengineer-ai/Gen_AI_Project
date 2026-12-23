@@ -1,5 +1,5 @@
 {
-  "policy_version": "2026.12.22-2",
+  "policy_version": "2026.12.23-1",
   "permissions": {
     "admin:manage": "Manage users, roles and settings",
     "agents:run": "Ask the assistant and run agents",
@@ -10,6 +10,7 @@
     "documents:read_restricted": "Read restricted and confidential documents",
     "documents:write": "Upload and delete knowledge-base documents",
     "fraud:analyze": "Run fraud tools and view payment transactions",
+    "governance:read": "View the model registry and evaluation runs",
     "portfolio:propose": "Propose rebalances (draft orders only)",
     "risk:analyze": "Run risk tools (VaR, stress tests, risk scores)"
   },
@@ -26,6 +27,7 @@
         "documents:read_restricted",
         "documents:write",
         "fraud:analyze",
+        "governance:read",
         "portfolio:propose",
         "risk:analyze"
       ]
@@ -42,6 +44,7 @@
         "documents:read_restricted",
         "documents:write",
         "fraud:analyze",
+        "governance:read",
         "risk:analyze"
       ]
     },

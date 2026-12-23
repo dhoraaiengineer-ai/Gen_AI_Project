@@ -12,7 +12,7 @@ import logging
 import os
 import threading
 import time
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from typing import Any
 
 from src.core.errors import ProviderUnavailable
@@ -23,8 +23,14 @@ logger = logging.getLogger(__name__)
 class CrossEncoderReranker:
     name = "cross_encoder"
 
-    def __init__(self, model_name: str, max_length: int = 512) -> None:
+    def __init__(
+        self,
+        model_name: str,
+        max_length: int = 512,
+        gate: Callable[[str, str], str | None] | None = None,
+    ) -> None:
         self.model_name, self.max_length = model_name, max_length
+        self.gate = gate  # model registry (ADR-047): refused models fall back to the next ranker
         self._model: Any = None
         self._lock = threading.Lock()
 
@@ -59,6 +65,8 @@ class CrossEncoderReranker:
     async def scores(self, query: str, passages: Sequence[str]) -> list[float]:
         if not passages:
             return []
+        if self.gate is not None and (reason := self.gate(f"local:{self.model_name}", "reranker")):
+            raise ProviderUnavailable(f"re-ranker refused: {reason}")
         try:
             return await asyncio.to_thread(self._score, query, passages)
         except Exception as exc:

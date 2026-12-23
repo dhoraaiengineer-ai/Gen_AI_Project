@@ -250,6 +250,7 @@ ResilientChatOpenAI = make_resilient(ChatOpenAI)
 
 OPENAI_COMPATIBLE = frozenset({"euri", "gemini", "groq", "openai"})
 ChainName = Literal["answer", "agent"]
+ModelGate = Callable[[str, str], str | None]  # (provider:model, purpose) -> denial or None
 
 
 def _needs_low_reasoning(model: str) -> bool:
@@ -260,8 +261,12 @@ def _needs_low_reasoning(model: str) -> bool:
 class LlmFactory:
     """Builds resilient chat models and fallback chains from settings."""
 
-    def __init__(self, settings: Settings) -> None:
+    def __init__(self, settings: Settings, gate: ModelGate | None = None) -> None:
+        """``gate(key, purpose)`` returns why a model may not be used (None = approved). Chains
+        refuse every model without a gate (fail closed, ADR-047); ``chat()`` stays ungated for
+        evaluating candidate models before approval (scripts.check_models, evaluation)."""
         self.settings = settings
+        self.gate = gate
         self._cache: dict[tuple[str, bool, float | None, int | None], BaseChatModel] = {}
 
     # ------------------------------------------------------------------ endpoints
@@ -378,7 +383,26 @@ class LlmFactory:
     # ------------------------------------------------------------------ chains
     def _chain(self, name: ChainName) -> list[ModelSpec]:
         chain = self.settings.answer_chain if name == "answer" else self.settings.agent_chain
-        return self.configured(chain)
+        return self.configured(self.approved(chain, name))
+
+    def approved(self, chain: Sequence[ModelSpec], purpose: str) -> list[ModelSpec]:
+        """Only registry-approved models for ``purpose`` (model governance, ADR-047)."""
+        if self.gate is None:
+            raise ProviderUnavailable("model registry unavailable: no model may be called")
+        allowed, denied = [], {}
+        for spec in chain:
+            reason = self.gate(spec.key, purpose)
+            if reason is None:
+                allowed.append(spec)
+            else:
+                denied[spec.key] = reason
+        if denied:
+            logger.warning("models refused by the registry", extra={"models": denied})
+        if not allowed:
+            raise ProviderUnavailable(
+                "no approved model in chain", details={"chain": [s.key for s in chain]}
+            )
+        return allowed
 
     def _with_fallbacks(
         self,

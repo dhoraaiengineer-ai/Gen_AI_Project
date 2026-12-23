@@ -46,8 +46,10 @@ Analysis bodies (camelCase): `{"portfolioId"?, "ticker"?, "transactionId"?, "cus
 | POST | `/api/v1/approvals/{id}/decision` `{"approve", "note"?}` | `approvals:decide` (PM, compliance; not the requester) | ✅ |
 | POST | `/api/v1/rag/query` `{"question", "k"?, "docTypes"?, "ticker"?, "searchOnly"?}` | `agents:run` | ✅ |
 | GET | `/api/v1/documents` | `dashboard:read` (filtered by classification) | ✅ |
-| POST | `/api/v1/documents` (multipart: `file`, `docType`, `classification`, `ticker`, `fiscalPeriod`, `effectiveDate`) | `documents:write` | ✅ |
-| DELETE | `/api/v1/documents/{id}` | `documents:write` | ✅ |
+| POST | `/api/v1/documents` (multipart: `file`, `docType`, `classification`, `ticker`, `fiscalPeriod`, `effectiveDate`) → `202` queued | `documents:write` | ✅ |
+| GET | `/api/v1/documents/{id}` (ingestion status), `/api/v1/documents/{id}/download` (60 s signed URL) | `dashboard:read` + classification clearance (else 404) | ✅ |
+| DELETE | `/api/v1/documents/{id}` | `documents:write` + classification clearance | ✅ |
+| GET | `/api/v1/governance/models` (registry + prompt versions), `/api/v1/governance/evaluations[?suite=&limit=]` (this tenant's runs) | `governance:read` (compliance, admin) | ✅ |
 | GET | `/api/v1/dashboard/overview`, `/compliance`, `/markets`, `/news`, `/agents`, `/activity`, `/ml/models`, `/system/status` | `dashboard:read` | ✅ |
 | GET | `/api/v1/dashboard/fraud` | `fraud:analyze` | ✅ |
 | GET | `/api/v1/conversations`, `/api/v1/conversations/{id}/messages` | `agents:run` (own only) | ✅ |

@@ -126,6 +126,25 @@ cd backend; uv run python -m scripts.ingest_kb   # load the demo knowledge base 
 The first run downloads the embedding model (`BAAI/bge-small-en-v1.5`, ~130 MB) into the
 Hugging Face cache. Jobs that keep failing stop after 3 attempts; the error is on the document.
 
+## Models, evaluation and supply chain (ADR-047)
+
+Only models approved in the registry are called. Every process refreshes the registry within
+about 15 seconds.
+
+```powershell
+cd backend
+uv run python -m scripts.model_registry list
+uv run python -m scripts.model_registry suspend <provider:model> --reason "INC-…"   # kill switch
+uv run python -m scripts.evaluate --suite rag                       # recorded, with provenance
+uv run python -m scripts.evaluate --suite rag --answers --candidate anthropic:claude-haiku-5-5
+uv run python -m scripts.model_registry approve <provider:model> --evidence <run id> --reason "…"
+uv run python -m scripts.prompts            # prompt lock check; --bump after editing a prompt
+uv run python -m scripts.supply_chain       # SBOMs, vulnerability scans, manifest → provenance/
+```
+
+Bringing a suspended model back needs `approve` with a passed evaluation run that covered it.
+After changing `infrastructure/opa/policies/auronexa/data.json`, run `docker compose restart opa`.
+
 The backend's readiness (`GET /health/ready`) requires OPA and Vault (and Keycloak once
 `KEYCLOAK_ISSUER_URL` is set): if one is down it answers 503 — fail closed.
 

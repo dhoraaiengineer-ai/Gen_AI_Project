@@ -36,6 +36,16 @@ logger = logging.getLogger(__name__)
 ToolSource = Literal["llm", "required", "fallback"]
 
 
+# Versioned in evaluation/prompts.lock.json (ADR-047): changing it needs a version bump.
+AGENT_SYSTEM_TEMPLATE = (
+    "You are the Auronexa GovernAI {name} agent: {description}\n"
+    "User role: {role}. You may call only the tools provided.\n"
+    "Never calculate financial metrics yourself; call tools. Use the portfolio id and "
+    "tickers given. When you have what you need, reply with at most two short sentences "
+    "and no numbers that did not come from a tool."
+)
+
+
 class AgentTask(BaseModel):
     task: str
     question: str
@@ -134,12 +144,8 @@ class BaseAgent(ABC):
         ]
 
     def system_prompt(self, ctx: ToolContext) -> str:
-        return (
-            f"You are the Auronexa GovernAI {self.name} agent: {self.description}\n"
-            f"User role: {ctx.role.value}. You may call only the tools provided.\n"
-            "Never calculate financial metrics yourself; call tools. Use the portfolio id and "
-            "tickers given. When you have what you need, reply with at most two short sentences "
-            "and no numbers that did not come from a tool."
+        return AGENT_SYSTEM_TEMPLATE.format(
+            name=self.name, description=self.description, role=ctx.role.value
         )
 
     # ------------------------------------------------------------------ execution

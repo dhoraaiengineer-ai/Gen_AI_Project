@@ -10,6 +10,7 @@ from __future__ import annotations
 import asyncio
 import logging
 import time
+from collections.abc import Callable
 from typing import Any
 
 from langchain_core.embeddings import Embeddings
@@ -148,6 +149,35 @@ class LocalEmbeddings(Embeddings):
 
     async def aembed_query(self, text: str) -> list[float]:
         return (await asyncio.to_thread(self._encode, [self.query_instruction + text]))[0]
+
+
+class GatedEmbeddings(Embeddings):
+    """Checks the model registry before every call (ADR-047): a suspended or unapproved
+    embedding model is refused at once, with no vector computed or text sent anywhere."""
+
+    def __init__(self, inner: Embeddings, key: str, gate: Callable[[str, str], str | None]) -> None:
+        self.inner, self.key, self.gate = inner, key, gate
+
+    def _check(self) -> None:
+        reason = self.gate(self.key, "embedding")
+        if reason is not None:
+            raise ProviderUnavailable(f"embeddings refused: {reason}")
+
+    def embed_documents(self, texts: list[str]) -> list[list[float]]:
+        self._check()
+        return self.inner.embed_documents(texts)
+
+    def embed_query(self, text: str) -> list[float]:
+        self._check()
+        return self.inner.embed_query(text)
+
+    async def aembed_documents(self, texts: list[str]) -> list[list[float]]:
+        self._check()
+        return await self.inner.aembed_documents(texts)
+
+    async def aembed_query(self, text: str) -> list[float]:
+        self._check()
+        return await self.inner.aembed_query(text)
 
 
 def build_embeddings(settings: Settings) -> Embeddings:

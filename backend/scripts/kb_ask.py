@@ -44,6 +44,7 @@ async def golden(container: Container) -> int:
 async def run(args: argparse.Namespace) -> int:
     container = Container.build(get_settings())
     try:
+        await container.start_model_registry(background=False)  # approved models only
         with tenant_scope(DEMO_TENANT_ID):
             if args.golden:
                 return await golden(container)

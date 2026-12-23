@@ -1,0 +1,36 @@
+{
+  "prompts": {
+    "agents.descriptions": {
+      "version": 1,
+      "sha256": "b42015c0b458148ead1bd35e218c2021b87bb3f9028e25ccdb120dfd86100871"
+    },
+    "agents.system_template": {
+      "version": 1,
+      "sha256": "518de0289fec1997a1ddf597ed1500a5f9a53059f6f3d6a70c34ff5520d4ed4b"
+    },
+    "evaluation.judge": {
+      "version": 1,
+      "sha256": "e70e6aa20a4091a76cf33a0f027816af3c73ca8ae2ac97d478d88f335d66e1db"
+    },
+    "mcp.instructions": {
+      "version": 1,
+      "sha256": "84153d4d10edf46b3cccf6a33464a2a793e1fceb359d4b74c2635c457affcba9"
+    },
+    "orchestration.router": {
+      "version": 1,
+      "sha256": "e81ab332a498851fba0e8312998a605e702c7bf79cfc95410e8e9e086a95d074"
+    },
+    "orchestration.synthesis": {
+      "version": 1,
+      "sha256": "750575fc39d95e70819b3416479a7874554a5ab1e2a0309031f68d81fa47688c"
+    },
+    "rag.answer": {
+      "version": 1,
+      "sha256": "7c34cca95ac1f04810b543fea2d837f5c2e900091036db5d88294c121e237725"
+    },
+    "rag.rerank_judge": {
+      "version": 1,
+      "sha256": "94227dd68667d98655c1546ebf62ef7256f0773f378187b58d0df67249a3bcae"
+    }
+  }
+}

@@ -57,3 +57,6 @@ next-env.d.ts
 .idea/
 .DS_Store
 Thumbs.db
+
+# Supply-chain reports (scripts.supply_chain; regenerated, may list vulnerabilities)
+/provenance/

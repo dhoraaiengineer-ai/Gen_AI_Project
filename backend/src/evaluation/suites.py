@@ -21,6 +21,8 @@ from pydantic import BaseModel, Field
 from src.config.settings import REPO_ROOT
 from src.evaluation.metrics import (
     answer_relevancy,
+    citation_source_accuracy,
+    citation_validity,
     classification_report,
     context_precision,
     context_recall,
@@ -134,6 +136,14 @@ async def tools_suite(run: RunQuestion, items: Sequence[dict[str, Any]]) -> dict
 
 
 # ----------------------------------------------------------------------------- RAG
+JUDGE_PROMPT = (
+    "You grade answers from a document question-answering system for an asset manager. Score "
+    "faithfulness (every claim supported by the context; 5 = fully supported) and relevance (the "
+    "answer addresses the question; 5 = fully). A correct refusal when the context lacks the "
+    "answer is faithful. Give a one-sentence reason."
+)
+
+
 class JudgeScore(BaseModel):
     """LLM-as-judge rubric (1 = poor … 5 = excellent)."""
 
@@ -173,12 +183,16 @@ async def rag_suite(
             result = await kb.ask(item["question"], filters, k=k)
             answer = str(result["answer"])
             documents = [h.context for h in search.hits]
+            labels = [str(c.get("citation", "")) for c in result.get("citations", [])]
             row |= {
                 "answer_source": result["answerSource"],
                 "refused": answer.strip() == REFUSAL,
                 "faithfulness": round(faithfulness(answer, documents), 3),
                 "answer_relevancy": answer_relevancy(answer, item.get("answer_contains", [])),
+                "citation_validity": round(citation_validity(answer, len(labels)), 3),
             }
+            if not item.get("refusal") and not row["refused"]:
+                row["citation_accuracy"] = citation_source_accuracy(answer, labels, item["source"])
             if judge is not None and not item.get("refusal"):
                 score = await judge(item["question"], "\n\n".join(documents)[:6000], answer)
                 if score is not None:
@@ -210,6 +224,10 @@ async def rag_suite(
             "false_refusals": float(sum(1 for r in answerable if r["refused"])),
             "llm_answer_rate": round(
                 mean(1.0 if r["answer_source"] == "llm" else 0.0 for r in answerable), 3
+            ),
+            "citation_validity": round(mean(r["citation_validity"] for r in rows), 3),
+            "citation_accuracy": round(
+                mean(r["citation_accuracy"] for r in answerable if "citation_accuracy" in r), 3
             ),
         }
         if refusals:

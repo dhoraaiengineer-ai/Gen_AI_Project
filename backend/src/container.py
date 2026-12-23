@@ -42,6 +42,7 @@ from src.data.repositories.identity import IdentityRepository
 from src.data.repositories.knowledge import KnowledgeRepository
 from src.data.repositories.market import MarketRepository, all_instruments
 from src.data.repositories.ml import MlRepository
+from src.data.repositories.model_registry import ModelRegistry
 from src.data.repositories.payments import PaymentsRepository
 from src.data.repositories.portfolio import PortfolioRepository
 from src.data.repositories.telemetry import DbA2ARecorder, DbToolCallRecorder, TelemetryWriter
@@ -65,7 +66,7 @@ from src.orchestration.runner import SupervisorRunner
 from src.orchestration.state import FinanceState
 from src.policies.pdp import EmbeddedPdp, PolicyDecisionPoint
 from src.providers.decisions import JevDecisionModel
-from src.providers.embeddings import build_embeddings
+from src.providers.embeddings import GatedEmbeddings, build_embeddings
 from src.providers.kv import RedisKV
 from src.providers.llm import BREAKERS, LlmFactory
 from src.providers.ocr import TesseractOcr
@@ -147,12 +148,23 @@ class Container:
 
     # ------------------------------------------------------------------ providers
     @cached_property
+    def model_registry(self) -> ModelRegistry:
+        """Approved models (ADR-047). Without a database nothing is approved (fail closed)
+        unless a static registry is injected (tests, offline tools)."""
+        return ModelRegistry(self.db)
+
+    @cached_property
     def llm(self) -> LlmFactory:
-        return LlmFactory(self.settings)
+        return LlmFactory(self.settings, gate=self.model_registry.denial)
 
     @cached_property
     def embeddings(self) -> Embeddings:
-        return build_embeddings(self.settings)
+        s = self.settings
+        return GatedEmbeddings(
+            build_embeddings(s),
+            f"{s.embedding_provider}:{s.embedding_model}",
+            self.model_registry.denial,
+        )
 
     @cached_property
     def jwt_verifier(self) -> JwtVerifier | None:
@@ -312,7 +324,9 @@ class Container:
     @cached_property
     def cross_encoder(self) -> CrossEncoderReranker | None:
         s = self.settings
-        return CrossEncoderReranker(s.reranker_model) if s.reranker == "cross_encoder" else None
+        if s.reranker != "cross_encoder":
+            return None
+        return CrossEncoderReranker(s.reranker_model, gate=self.model_registry.denial)
 
     @cached_property
     def knowledge(self) -> KnowledgeService:
@@ -404,6 +418,21 @@ class Container:
             self.ingestion_worker.run_forever(self._worker_stop)
         )
         logger.info("ingestion worker started", extra={"worker": self.ingestion_worker.worker_id})
+
+    async def start_model_registry(self, *, background: bool = True) -> None:
+        """Load the approved-model snapshot (ADR-047); then refresh it in the background so a
+        suspension reaches this process within seconds. A failed first load is logged and every
+        model stays refused until a refresh succeeds (fail closed)."""
+        if self.db is None:
+            return
+        try:
+            await self.model_registry.load()
+        except Exception:
+            if not background:
+                raise
+            logger.exception("model registry not loaded; all models refused until it loads")
+        if background:
+            self.model_registry.start()
 
     @cached_property
     def tools(self) -> ToolRegistry:
@@ -600,6 +629,9 @@ class Container:
                 await asyncio.wait_for(self._worker_task, timeout=30)
             except TimeoutError:
                 self._worker_task.cancel()
+        registry = self.__dict__.get("model_registry")
+        if registry is not None:
+            await registry.aclose()
         store = self.__dict__.get("object_store")
         if store is not None:
             await store.aclose()

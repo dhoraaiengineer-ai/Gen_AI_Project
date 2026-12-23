@@ -19,6 +19,7 @@ from src.api.routes.approvals import router as approvals_router
 from src.api.routes.chat import router as chat_router
 from src.api.routes.dashboard import audit_router, config_router, conversations_router
 from src.api.routes.dashboard import router as dashboard_router
+from src.api.routes.governance import router as governance_router
 from src.api.routes.health import router as health_router
 from src.api.routes.knowledge import router as knowledge_router
 from src.api.routes.metrics import router as metrics_router
@@ -51,6 +52,8 @@ def create_app(settings: Settings | None = None, container: Container | None = N
         else:
             app.state.container = container or Container.build(settings)
         logger.info("api started", extra={"env": settings.app_env, "demo_mode": settings.demo_mode})
+        if owned:  # only approved models are called (ADR-047)
+            await app.state.container.start_model_registry()
         warm = asyncio.create_task(app.state.container.warm_up()) if owned else None
         if owned:
             app.state.container.start_ingestion_worker()  # durable queue (ADR-046)
@@ -121,6 +124,7 @@ def create_app(settings: Settings | None = None, container: Container | None = N
     app.include_router(audit_router)
     app.include_router(conversations_router)
     app.include_router(config_router)
+    app.include_router(governance_router)
     app.include_router(a2a_router)
     app.include_router(a2a_cards_router)
     return app
