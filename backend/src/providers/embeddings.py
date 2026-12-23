@@ -7,6 +7,7 @@ pgvector column is fixed at ``vector(1536)`` and embeddings from different model
 
 from __future__ import annotations
 
+import asyncio
 import logging
 import time
 from typing import Any
@@ -98,6 +99,57 @@ class ResilientOpenAIEmbeddings(OpenAIEmbeddings):
         return (await self.aembed_documents([text], **kwargs))[0]
 
 
+BGE_QUERY_INSTRUCTION = "Represent this sentence for searching relevant passages: "
+
+
+class LocalEmbeddings(Embeddings):
+    """A sentence-transformers bi-encoder running in this process (owner decision D5, ADR-046):
+    document text never leaves the machine to be embedded. Vectors are L2-normalised (cosine).
+    The model loads on first use; calls run in a worker thread so the event loop stays free."""
+
+    def __init__(self, model: str, dimensions: int, *, query_instruction: str = "") -> None:
+        self.model_name, self.dimensions, self.query_instruction = (
+            model,
+            dimensions,
+            query_instruction,
+        )
+        self._model: Any = None
+
+    def _encoder(self) -> Any:
+        if self._model is None:
+            from sentence_transformers import SentenceTransformer  # noqa: PLC0415 - heavy
+
+            self._model = SentenceTransformer(self.model_name, device="cpu")
+        return self._model
+
+    def _encode(self, texts: list[str]) -> list[list[float]]:
+        started = time.perf_counter()
+        key = f"local:{self.model_name}"
+        vectors = self._encoder().encode(texts, normalize_embeddings=True, batch_size=32)
+        result = [list(map(float, v)) for v in vectors]
+        bad = {len(v) for v in result if len(v) != self.dimensions}
+        if bad:
+            raise ProviderError(
+                "embedding dimension mismatch",
+                details={"model": key, "expected": self.dimensions, "got": sorted(bad)},
+            )
+        EMBEDDING_REQUESTS.labels(model=key, status="ok").inc()
+        EMBEDDING_LATENCY.labels(model=key).observe(time.perf_counter() - started)
+        return result
+
+    def embed_documents(self, texts: list[str]) -> list[list[float]]:
+        return self._encode(texts)
+
+    def embed_query(self, text: str) -> list[float]:
+        return self._encode([self.query_instruction + text])[0]
+
+    async def aembed_documents(self, texts: list[str]) -> list[list[float]]:
+        return await asyncio.to_thread(self._encode, texts)
+
+    async def aembed_query(self, text: str) -> list[float]:
+        return (await asyncio.to_thread(self._encode, [self.query_instruction + text]))[0]
+
+
 def build_embeddings(settings: Settings) -> Embeddings:
     """Embeddings for ``EMBEDDING_PROVIDER``/``EMBEDDING_MODEL``."""
     provider, model = settings.embedding_provider, settings.embedding_model
@@ -105,6 +157,9 @@ def build_embeddings(settings: Settings) -> Embeddings:
         if settings.app_env != "test":
             raise ProviderError("the hash embedder is for tests only; set EMBEDDING_PROVIDER")
         return HashEmbeddings(dimensions=settings.embedding_dimensions)
+    if provider == "local":
+        instruction = BGE_QUERY_INSTRUCTION if "bge" in model.lower() else ""
+        return LocalEmbeddings(model, settings.embedding_dimensions, query_instruction=instruction)
     endpoints = {
         "euri": (settings.euri_base_url, settings.euri_api_key),
         "gemini": (settings.gemini_base_url, settings.gemini_api_key),

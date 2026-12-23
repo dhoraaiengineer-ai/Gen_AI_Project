@@ -123,9 +123,10 @@ class Settings(BaseSettings):
     llm_narrative_min_output_tokens: int = Field(default=40, ge=0, le=1_000)
 
     # --- embeddings / re-ranking / chunking / vector store
-    embedding_provider: str = "euri"
-    embedding_model: str = "text-embedding-3-small"
-    embedding_dimensions: int = Field(default=1536, gt=0)
+    # Local model by default (owner decision D5, ADR-046); must match the vector(384) column.
+    embedding_provider: str = "local"
+    embedding_model: str = "BAAI/bge-small-en-v1.5"
+    embedding_dimensions: int = Field(default=384, gt=0)
     reranker: Literal["cross_encoder", "llm", "none"] = "cross_encoder"
     reranker_model: str = "cross-encoder/ms-marco-MiniLM-L-6-v2"  # or BAAI/bge-reranker-base
     reranker_top_n: int = Field(default=12, ge=1, le=100)
@@ -142,6 +143,18 @@ class Settings(BaseSettings):
     typesafe_base_url: str = "https://api.typesafe.ai"
     jev_model: str = "jev-latest"
     decision_timeout_seconds: float = Field(default=5.0, gt=0, le=60)
+
+    # --- documents: storage, intake and ingestion (ADR-046)
+    supabase_storage_url: str = "http://127.0.0.1:54321/storage/v1"
+    supabase_storage_bucket: str = "documents"
+    # Server-side Storage key (Vault `platform/services` with SECRETS_BACKEND=vault). Never browser.
+    supabase_service_role_key: SecretStr | None = None
+    max_upload_bytes: int = Field(default=20 * 1024 * 1024, ge=1024, le=100 * 1024 * 1024)
+    # Without a malware scanner, unscanned files are accepted only where this is true (local).
+    allow_unscanned_documents: bool = True
+    ingestion_worker_enabled: bool = True  # run the ingestion worker inside the API process
+    ingestion_poll_seconds: float = Field(default=2.0, gt=0, le=60)
+    ingestion_per_tenant_concurrency: int = Field(default=2, ge=1, le=20)
 
     # --- Supabase
     supabase_url: str | None = None
@@ -247,7 +260,7 @@ class Settings(BaseSettings):
     @classmethod
     def _embedding_provider_known(cls, value: str) -> str:
         value = value.strip().lower()
-        if value not in KNOWN_PROVIDERS | {"hash"}:
+        if value not in KNOWN_PROVIDERS | {"hash", "local"}:
             raise ValueError(f"unknown EMBEDDING_PROVIDER {value!r}")
         return value
 
@@ -294,6 +307,7 @@ class Settings(BaseSettings):
         "db_app_password",
         "vault_secret_id",
         "vault_dev_root_token",
+        "supabase_service_role_key",
         mode="before",
     )
     @classmethod
@@ -314,6 +328,10 @@ class Settings(BaseSettings):
             ]
             if missing:
                 raise ValueError(f"{', '.join(missing)} must be set when APP_ENV={self.app_env}")
+            if self.allow_unscanned_documents:
+                raise ValueError(
+                    f"ALLOW_UNSCANNED_DOCUMENTS must be false when APP_ENV={self.app_env}"
+                )
         return self
 
     @model_validator(mode="after")

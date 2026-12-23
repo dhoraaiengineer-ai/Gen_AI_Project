@@ -52,6 +52,8 @@ def create_app(settings: Settings | None = None, container: Container | None = N
             app.state.container = container or Container.build(settings)
         logger.info("api started", extra={"env": settings.app_env, "demo_mode": settings.demo_mode})
         warm = asyncio.create_task(app.state.container.warm_up()) if owned else None
+        if owned:
+            app.state.container.start_ingestion_worker()  # durable queue (ADR-046)
         try:
             yield
         finally:

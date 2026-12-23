@@ -82,3 +82,21 @@ class KeyValueStore(Protocol):
     async def delete(self, key: str) -> None: ...
 
     async def ping(self) -> None: ...
+
+
+# ---------------------------------------------------------------- object storage (ADR-046)
+class ObjectStore(Protocol):
+    """Private document storage (Supabase Storage locally, Azure Blob later).
+
+    Paths are built by the backend from ids only; they locate objects but never authorize
+    access — every call is preceded by a tenant and document authorization check (MT-6).
+    """
+
+    async def put(self, path: str, data: bytes, content_type: str) -> None:
+        """Create an object; never overwrites an existing one."""
+
+    async def get(self, path: str) -> bytes: ...
+
+    async def delete(self, paths: list[str]) -> None: ...
+
+    async def signed_url(self, path: str, expires_in: int) -> str: ...

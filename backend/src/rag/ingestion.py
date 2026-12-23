@@ -96,6 +96,52 @@ class IngestionService:
                 name, "failed", error=exc.message, seconds=time.perf_counter() - started
             )
 
+    def load(self, data: bytes, name: str) -> LoadedDocument:
+        """Extract text and structure (raises ValidationFailed for unreadable/unsupported files)."""
+        return load_bytes(data, name, self.ocr)
+
+    async def index_loaded(
+        self,
+        document_id: uuid.UUID,
+        doc: LoadedDocument,
+        meta: DocumentMeta,
+        *,
+        strategy: str = "auto",
+    ) -> IngestResult:
+        """Chunk, embed and index an uploaded document in place (the worker path, ADR-046)."""
+        started = time.perf_counter()
+        chunks = chunk_document(
+            doc,
+            meta,
+            str(document_id),
+            strategy=strategy,
+            config=self.config,
+            count=self.count,
+            similarity=self._similarity if strategy == "semantic" else None,
+        )
+        to_embed = [c for c in chunks if c.embed]
+        vectors: dict[str, list[float]] = {}
+        for i in range(0, len(to_embed), EMBED_BATCH):
+            batch = to_embed[i : i + EMBED_BATCH]
+            embedded = await self.embeddings.aembed_documents([c.embed_text for c in batch])
+            vectors.update({c.id: v for c, v in zip(batch, embedded, strict=True)})
+        await self.repo.index_document(
+            document_id=document_id,
+            doc=doc,
+            meta=meta,
+            content_hash=content_hash(doc, meta, strategy, self.embedding_model),
+            strategy=strategy,
+            embedding_model=self.embedding_model,
+            chunks=chunks,
+            vectors=vectors,
+        )
+        await self.repo.bump_version(self.embedding_model, self.dimensions)
+        status = "needs_ocr" if doc.needs_ocr and not chunks else "ready"
+        return IngestResult(
+            doc.source, status, str(document_id), len(chunks), len(vectors), strategy,
+            time.perf_counter() - started, warnings=tuple(doc.warnings),
+        )  # fmt: skip
+
     async def ingest_document(
         self,
         doc: LoadedDocument,

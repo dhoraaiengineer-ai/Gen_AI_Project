@@ -111,6 +111,21 @@ $env:OPA_TEST_URL = 'http://127.0.0.1:8181'         # policy parity (real OPA vs
 cd backend; uv run pytest tests/integration
 ```
 
+## Documents and the knowledge base (ADR-046)
+
+Uploads go `POST /api/v1/documents` → validated, scanned, stored privately in the Supabase
+Storage bucket `documents` → `202 queued`. The ingestion worker inside the API parses, checks
+PII, embeds locally and indexes; poll `GET /api/v1/documents/{id}` until `ready` (or `rejected` /
+`failed`, with the reason). `GET …/{id}/download` returns a 60-second signed URL; `DELETE` removes
+rows and stored objects.
+
+```powershell
+cd backend; uv run python -m scripts.ingest_kb   # load the demo knowledge base through the same pipeline
+```
+
+The first run downloads the embedding model (`BAAI/bge-small-en-v1.5`, ~130 MB) into the
+Hugging Face cache. Jobs that keep failing stop after 3 attempts; the error is on the document.
+
 The backend's readiness (`GET /health/ready`) requires OPA and Vault (and Keycloak once
 `KEYCLOAK_ISSUER_URL` is set): if one is down it answers 503 — fail closed.
 

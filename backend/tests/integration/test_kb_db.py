@@ -35,7 +35,7 @@ GOLDEN = json.loads((REPO_ROOT / "knowledge" / "golden_qa.json").read_text(encod
 
 class CountingEmbeddings(HashEmbeddings):
     def __init__(self) -> None:
-        super().__init__(1536)
+        super().__init__(384)
         self.document_calls = 0
 
     async def aembed_documents(self, texts: list[str]) -> list[list[float]]:
@@ -72,7 +72,7 @@ async def kb() -> AsyncIterator[tuple[KnowledgeService, CountingEmbeddings]]:
             emb,
             NoOcr(),
             embedding_model="test:hash",
-            dimensions=1536,
+            dimensions=384,
             count=lambda t: max(len(t) // 4, 1),
         ),
     )

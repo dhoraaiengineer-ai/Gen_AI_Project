@@ -91,6 +91,8 @@ DOC_TYPES = (
     "internal",
 )
 CLASSIFICATIONS = ("public", "internal", "restricted", "confidential")
-DOCUMENT_STATUSES = ("processing", "ready", "failed", "needs_ocr")
+DOCUMENT_STATUSES = ("queued", "processing", "ready", "failed", "needs_ocr", "rejected")
+SCAN_STATUSES = ("not_scanned", "clean", "infected", "error")
+INGESTION_JOB_STATUSES = ("queued", "running", "succeeded", "failed", "cancelled")
 CHUNK_LEVELS = ("leaf", "parent", "child", "summary", "section")
 SEVERITIES = ("info", "warning", "critical")

@@ -11,7 +11,14 @@ from src.db.models.agents import (
     Notification,
     NotificationRead,
 )
-from src.db.models.knowledge import Document, DocumentChunk, KbState, SeedState
+from src.db.models.knowledge import (
+    Document,
+    DocumentChunk,
+    DocumentVersion,
+    IngestionJob,
+    KbState,
+    SeedState,
+)
 from src.db.models.ml import FraudPrediction, MlPrediction, RiskScore
 from src.db.models.payments import Account, Customer, Transaction
 from src.db.models.portfolio import Approval, Holding, Order, Portfolio, RiskLimit, Trade
@@ -33,9 +40,11 @@ __all__ = [
     "Customer",
     "Document",
     "DocumentChunk",
+    "DocumentVersion",
     "FinancialStatement",
     "FraudPrediction",
     "Holding",
+    "IngestionJob",
     "Instrument",
     "KbState",
     "MarketData",

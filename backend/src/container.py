@@ -7,6 +7,7 @@ adapters from here. Enforced by ``tests/architecture``.
 
 from __future__ import annotations
 
+import asyncio
 import logging
 from collections.abc import Awaitable, Callable, Sequence
 from dataclasses import dataclass, field
@@ -36,6 +37,7 @@ from src.data.repositories.agent_registry import AgentRegistryRepository, DbAgen
 from src.data.repositories.approvals import ApprovalRepository
 from src.data.repositories.audit import AuditRepository
 from src.data.repositories.conversations import ConversationRepository
+from src.data.repositories.documents import DocumentRepository
 from src.data.repositories.identity import IdentityRepository
 from src.data.repositories.knowledge import KnowledgeRepository
 from src.data.repositories.market import MarketRepository, all_instruments
@@ -45,6 +47,9 @@ from src.data.repositories.portfolio import PortfolioRepository
 from src.data.repositories.telemetry import DbA2ARecorder, DbToolCallRecorder, TelemetryWriter
 from src.db.checkpointer import Checkpointer
 from src.db.session import CredentialSource, Database
+from src.ingestion.intake import DocumentIntake
+from src.ingestion.scanning import MalwareScanner, SignatureScanner
+from src.ingestion.worker import IngestionWorker
 from src.mcp.client import McpGateway, http_servers, in_process_servers
 from src.ml.registry import ModelStore, tracking_uri_for
 from src.orchestration.graph import GraphDeps, build_graph
@@ -68,6 +73,7 @@ from src.providers.opa import OpaPdp
 from src.providers.probes import keycloak_probe, opa_probe, url_probe, vault_probe
 from src.providers.reranker import CrossEncoderReranker
 from src.providers.search import TavilyNewsProvider
+from src.providers.storage import StorageUnavailable, SupabaseStorage
 from src.providers.tokenizer import token_counter
 from src.rag.answer import GroundedAnswerer
 from src.rag.ingestion import IngestionService
@@ -107,6 +113,8 @@ class Container:
     telemetry: TelemetryWriter | None = None
     serves_tools: bool = False  # True in MCP server processes (src.mcp.run)
     db_credentials: CredentialSource | None = None  # Vault short-lived logins (ADR-045)
+    _worker_task: asyncio.Task[None] | None = None
+    _worker_stop: asyncio.Event | None = None
     _gateway: McpGateway | None = None
     _runner: SupervisorRunner | None = None
     _checkpointer: Checkpointer | None = None
@@ -334,6 +342,69 @@ class Container:
         )
         return KnowledgeService(repo, retriever, answerer, ingestion, AnswerCache(self.kv))
 
+    # ------------------------------------------------------------------ documents (ADR-046)
+    @cached_property
+    def object_store(self) -> SupabaseStorage | None:
+        """Private document storage; None (uploads fail closed with 503) without its key."""
+        s = self.settings
+        if s.supabase_service_role_key is None:
+            return None
+        return SupabaseStorage(
+            s.supabase_storage_url,
+            s.supabase_service_role_key.get_secret_value(),
+            s.supabase_storage_bucket,
+        )
+
+    def require_store(self) -> SupabaseStorage:
+        if self.object_store is None:
+            raise StorageUnavailable("document storage is not configured")
+        return self.object_store
+
+    @cached_property
+    def document_repo(self) -> DocumentRepository:
+        return DocumentRepository(self._require_db())
+
+    @cached_property
+    def malware_scanner(self) -> MalwareScanner:
+        return SignatureScanner()
+
+    @cached_property
+    def intake(self) -> DocumentIntake:
+        s = self.settings
+        return DocumentIntake(
+            self.document_repo,
+            self.require_store(),
+            self.malware_scanner,
+            max_bytes=s.max_upload_bytes,
+            allow_unscanned=s.allow_unscanned_documents,
+            embedding_model=f"{s.embedding_provider}:{s.embedding_model}",
+        )
+
+    @cached_property
+    def ingestion_worker(self) -> IngestionWorker:
+        s = self.settings
+        return IngestionWorker(
+            self.document_repo,
+            self.identity_repo,
+            self.require_store(),
+            self.knowledge.ingestion,
+            self.malware_scanner,
+            allow_unscanned=s.allow_unscanned_documents,
+            per_tenant=s.ingestion_per_tenant_concurrency,
+            poll_seconds=s.ingestion_poll_seconds,
+            audit=self.audit,
+        )
+
+    def start_ingestion_worker(self) -> None:
+        """Background worker in this process (ADR-046); no-op without a database or storage."""
+        if not (self.settings.ingestion_worker_enabled and self.db and self.object_store):
+            return
+        self._worker_stop = asyncio.Event()
+        self._worker_task = asyncio.get_running_loop().create_task(
+            self.ingestion_worker.run_forever(self._worker_stop)
+        )
+        logger.info("ingestion worker started", extra={"worker": self.ingestion_worker.worker_id})
+
     @cached_property
     def tools(self) -> ToolRegistry:
         deps = ToolDeps(
@@ -523,6 +594,15 @@ class Container:
         return BREAKERS.snapshot()
 
     async def aclose(self) -> None:
+        if self._worker_task is not None and self._worker_stop is not None:
+            self._worker_stop.set()
+            try:
+                await asyncio.wait_for(self._worker_task, timeout=30)
+            except TimeoutError:
+                self._worker_task.cancel()
+        store = self.__dict__.get("object_store")
+        if store is not None:
+            await store.aclose()
         if self._gateway is not None:
             await self._gateway.close()
         if self._checkpointer is not None:

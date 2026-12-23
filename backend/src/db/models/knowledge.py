@@ -26,7 +26,14 @@ from sqlalchemy import (
 from sqlalchemy.dialects.postgresql import JSONB, TSVECTOR
 from sqlalchemy.orm import Mapped, mapped_column
 
-from src.core.domain import CHUNK_LEVELS, CLASSIFICATIONS, DOC_TYPES, DOCUMENT_STATUSES
+from src.core.domain import (
+    CHUNK_LEVELS,
+    CLASSIFICATIONS,
+    DOC_TYPES,
+    DOCUMENT_STATUSES,
+    INGESTION_JOB_STATUSES,
+    SCAN_STATUSES,
+)
 from src.db.base import EMBEDDING_DIMENSIONS, Base, TenantScoped, TimestampMixin, in_list
 
 
@@ -37,6 +44,9 @@ class Document(TenantScoped, TimestampMixin, Base):
         CheckConstraint(in_list("doc_type", DOC_TYPES), name="doc_type"),
         CheckConstraint(in_list("classification", CLASSIFICATIONS), name="classification"),
         CheckConstraint(in_list("status", DOCUMENT_STATUSES), name="status"),
+        CheckConstraint(in_list("scan_status", SCAN_STATUSES), name="scan_status"),
+        CheckConstraint("size_bytes IS NULL OR size_bytes > 0", name="size_bytes"),
+        CheckConstraint("current_version >= 1", name="current_version"),
         CheckConstraint(
             "expiry_date IS NULL OR effective_date IS NULL OR expiry_date >= effective_date",
             name="date_order",
@@ -63,6 +73,67 @@ class Document(TenantScoped, TimestampMixin, Base):
     uploaded_by: Mapped[uuid.UUID | None] = mapped_column(Uuid)
     error: Mapped[str | None] = mapped_column(String(500))
     meta: Mapped[dict[str, Any]] = mapped_column("metadata", JSONB, nullable=False, default=dict)
+    # Storage, integrity, scanning and privacy (ADR-046)
+    current_version: Mapped[int] = mapped_column(Integer, nullable=False, default=1)
+    storage_path: Mapped[str | None] = mapped_column(String(300))
+    mime_type: Mapped[str | None] = mapped_column(String(120))
+    size_bytes: Mapped[int | None] = mapped_column(BigInteger)
+    sha256: Mapped[str | None] = mapped_column(String(64))
+    scan_status: Mapped[str] = mapped_column(String(12), nullable=False, default="not_scanned")
+    pii_kinds: Mapped[list[str]] = mapped_column(JSONB, nullable=False, default=list)
+
+
+class DocumentVersion(TenantScoped, Base):
+    """Every uploaded version of a document and where its source object lives (append-only)."""
+
+    __tablename__ = "document_versions"
+    __table_args__ = (
+        UniqueConstraint("tenant_id", "document_id", "version"),
+        CheckConstraint("version >= 1", name="version"),
+        CheckConstraint("size_bytes > 0", name="size_bytes"),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=uuid.uuid4)
+    document_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("documents.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    version: Mapped[int] = mapped_column(Integer, nullable=False)
+    storage_path: Mapped[str] = mapped_column(String(300), nullable=False)
+    sha256: Mapped[str] = mapped_column(String(64), nullable=False)
+    size_bytes: Mapped[int] = mapped_column(BigInteger, nullable=False)
+    mime_type: Mapped[str] = mapped_column(String(120), nullable=False)
+    uploaded_by: Mapped[uuid.UUID | None] = mapped_column(Uuid)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), nullable=False
+    )
+
+
+class IngestionJob(TenantScoped, TimestampMixin, Base):
+    """Durable ingestion work item; keeps its originating tenant and uploader (MT-8)."""
+
+    __tablename__ = "ingestion_jobs"
+    __table_args__ = (
+        CheckConstraint(in_list("status", INGESTION_JOB_STATUSES), name="status"),
+        CheckConstraint("attempts >= 0 AND max_attempts BETWEEN 1 AND 10", name="attempts"),
+        Index("ix_ingestion_jobs_queue", "status", "run_after"),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=uuid.uuid4)
+    document_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("documents.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    version: Mapped[int] = mapped_column(Integer, nullable=False)
+    status: Mapped[str] = mapped_column(String(10), nullable=False, default="queued")
+    attempts: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    max_attempts: Mapped[int] = mapped_column(Integer, nullable=False, default=3)
+    initiated_by: Mapped[uuid.UUID | None] = mapped_column(Uuid)
+    correlation_id: Mapped[str | None] = mapped_column(String(64))
+    error: Mapped[str | None] = mapped_column(String(500))
+    run_after: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), nullable=False
+    )
+    locked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    locked_by: Mapped[str | None] = mapped_column(String(80))
 
 
 class DocumentChunk(TenantScoped, Base):

@@ -4,10 +4,11 @@ from __future__ import annotations
 
 import uuid
 from datetime import date
-from typing import Any
+from typing import Any, Protocol
 
 from src.container import Container
-from src.core.errors import NotFound, ValidationFailed
+from src.core.context import request_id_var
+from src.core.errors import AppError, Forbidden, NotFound, ValidationFailed
 from src.policies.pdp import Resource
 from src.rag.types import DocumentMeta
 from src.schemas.views import RagQueryRequest
@@ -18,7 +19,26 @@ DOC_TYPES = frozenset(
     {"filing", "statement", "research", "news", "policy", "regulation", "internal"}
 )
 CLASSIFICATIONS = frozenset({"public", "internal", "restricted", "confidential"})
-MAX_UPLOAD_BYTES = 20 * 1024 * 1024
+SIGNED_URL_SECONDS = 60
+
+READ_CHUNK = 1024 * 1024
+
+
+class _Readable(Protocol):
+    async def read(self, size: int = -1) -> bytes: ...
+
+
+async def read_capped(file: _Readable, max_bytes: int) -> bytes:
+    """Read at most ``max_bytes`` (+1 to detect overflow): an oversized upload is refused without
+    holding it all in memory."""
+    parts: list[bytes] = []
+    total = 0
+    while chunk := await file.read(READ_CHUNK):
+        total += len(chunk)
+        if total > max_bytes:
+            raise ValidationFailed(f"file is larger than {max_bytes // (1024 * 1024)} MB")
+        parts.append(chunk)
+    return b"".join(parts)
 
 
 class KnowledgePresenter:
@@ -67,10 +87,6 @@ class KnowledgePresenter:
             raise ValidationFailed(f"docType must be one of {sorted(DOC_TYPES)}")
         if classification not in CLASSIFICATIONS:
             raise ValidationFailed(f"classification must be one of {sorted(CLASSIFICATIONS)}")
-        if not data:
-            raise ValidationFailed("empty file")
-        if len(data) > MAX_UPLOAD_BYTES:
-            raise ValidationFailed("file is larger than 20 MB")
         # ABAC (ADR-044): nobody may assign a classification they are not cleared to read.
         await authorize(
             self.container,
@@ -89,40 +105,71 @@ class KnowledgePresenter:
             uploader: uuid.UUID | None = uuid.UUID(principal.user_id)
         except ValueError:
             uploader = None
-        result = await self.container.knowledge.ingestion.ingest_bytes(
-            data, name, meta, uploaded_by=uploader
+        # Validate → scan → store privately → queue (ADR-046); the worker parses and embeds.
+        result = await self.container.intake.submit(
+            name, data, meta, uploaded_by=uploader, correlation_id=request_id_var.get()
         )
-        await self._audit(principal, "document.upload", result.status, name)
-        return {
-            "source": result.source,
-            "status": result.status,
-            "documentId": result.document_id,
-            "chunks": result.chunks,
-            "embedded": result.embedded,
-            "error": result.error,
-            "warnings": list(result.warnings),
-        }
+        await self._audit(principal, "document.upload", result["status"], result["source"])
+        return result | {"chunks": 0, "embedded": 0, "error": None, "warnings": []}
+
+    async def _cleared(self, principal: Principal, document_id: str, action: str) -> str:
+        """The document's classification, after checking the caller is cleared for it. A
+        document above the caller's clearance answers like a missing one (no existence leak)."""
+        classification = await self.container.knowledge.repo.document_classification(document_id)
+        if classification is None:  # unknown, malformed or another tenant's id
+            raise NotFound("document not found")
+        try:
+            await authorize(
+                self.container,
+                principal,
+                action,
+                Resource(
+                    "document", document_id, principal.tenant_id, {"classification": classification}
+                ),
+            )
+        except Forbidden:
+            if action == "dashboard:read":
+                raise NotFound("document not found") from None
+            raise
+        return classification
+
+    async def status(self, principal: Principal, document_id: str) -> dict[str, Any]:
+        await self._cleared(principal, document_id, "dashboard:read")
+        return await self.container.document_repo.status(document_id)
+
+    async def download(self, principal: Principal, document_id: str) -> dict[str, Any]:
+        """A short-lived signed URL for the current version's source file (MT-6)."""
+        await self._cleared(principal, document_id, "dashboard:read")
+        repo = self.container.document_repo
+        _, _, version = await repo.document_meta(document_id)
+        record = await repo.version(document_id, version)
+        url = await self.container.require_store().signed_url(
+            record.storage_path, SIGNED_URL_SECONDS
+        )
+        await self._audit(principal, "document.download", "allow", document_id)
+        return {"documentId": document_id, "url": url, "expiresIn": SIGNED_URL_SECONDS}
 
     async def delete(self, principal: Principal, document_id: str) -> dict[str, Any]:
-        kb = self.container.knowledge
-        classification = await kb.repo.document_classification(document_id)
-        if classification is None:  # unknown, malformed or another tenant's id: same answer
-            raise NotFound("document not found")
         # ABAC: deleting needs the clearance the document's classification requires.
-        await authorize(
-            self.container,
-            principal,
-            "documents:write",
-            Resource(
-                "document", document_id, principal.tenant_id, {"classification": classification}
-            ),
-        )
-        source = await kb.repo.delete_document(document_id)
+        await self._cleared(principal, document_id, "documents:write")
+        repo = self.container.document_repo
+        source = (await repo.status(document_id))["source"]
+        paths = await repo.storage_paths(document_id)
+        await repo.delete(document_id)  # document, versions, chunks and jobs (cascade)
+        objects_deleted = True
+        if paths and self.container.object_store is not None:
+            try:
+                await self.container.object_store.delete(paths)
+            except AppError:
+                objects_deleted = False  # reported and audited; the rows are already gone
         s = self.container.settings
         model = f"{s.embedding_provider}:{s.embedding_model}"
-        await kb.repo.bump_version(model, s.embedding_dimensions)
-        await self._audit(principal, "document.delete", "allow", source)
-        return {"documentId": document_id, "source": source, "deleted": True}
+        await self.container.knowledge.repo.bump_version(model, s.embedding_dimensions)
+        await self._audit(
+            principal, "document.delete", "allow" if objects_deleted else "partial", source
+        )
+        return {"documentId": document_id, "source": source, "deleted": True,
+                "objectsDeleted": objects_deleted}  # fmt: skip
 
     async def _audit(self, principal: Principal, action: str, decision: str, source: str) -> None:
         await self.container.audit.record(

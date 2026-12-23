@@ -4,7 +4,8 @@ Uses the dev root token (VAULT_DEV_ROOT_TOKEN) once, then verifies everything as
 with its own AppRole. Secret values are read from .env and never printed.
 
 1. KV v2 at `auronexa/`: `platform/llm` (provider API keys), `platform/services` (Tavily,
-   TypeSafe, MCP service token, metrics token, LangSmith).
+   TypeSafe, MCP service token, metrics token, LangSmith, the Supabase Storage service key —
+   taken from the local Storage container when not in .env).
 2. Database secrets engine: connection `supabase` (admin login from DATABASE_ADMIN_URL, reached
    through VAULT_DB_HOST) and role `auronexa-app` (infrastructure/vault/database-role.json):
    short-lived Postgres logins that are members of `auronexa_app`.
@@ -21,6 +22,7 @@ Usage: uv run python -m scripts.vault_bootstrap
 from __future__ import annotations
 
 import json
+import subprocess
 import sys
 from typing import Any
 from urllib.parse import unquote, urlsplit
@@ -35,6 +37,7 @@ from src.secrets.runtime import LLM_FIELDS, LLM_PATH, SERVICE_FIELDS, SERVICES_P
 VAULT_DIR = REPO_ROOT / "infrastructure" / "vault"
 APPROLE = "auronexa-api"
 DB_ROLE = "auronexa-app"
+STORAGE_CONTAINER = "supabase_storage_auronexa-governai"
 
 
 class Vault:
@@ -48,6 +51,19 @@ class Vault:
             # Error bodies carry Vault messages, never our secret values.
             raise SystemExit(f"{method} {path}: HTTP {response.status_code} {response.text[:300]}")
         return response.json() if response.content else {}
+
+
+def _local_storage_key() -> str | None:
+    """The local Supabase Storage service key, read from its container (never printed)."""
+    try:
+        out = subprocess.run(  # noqa: S603 - fixed command, no user input
+            ["docker", "exec", STORAGE_CONTAINER, "printenv", "SERVICE_KEY"],  # noqa: S607
+            capture_output=True, text=True, check=True, timeout=30,
+        )  # fmt: skip
+    except (OSError, subprocess.SubprocessError):
+        print("  storage key: local Supabase Storage container not reachable (skipped)")
+        return None
+    return out.stdout.strip() or None
 
 
 def _secrets(settings: Any, fields: tuple[str, ...]) -> dict[str, str]:
@@ -65,6 +81,10 @@ def configure(vault: Vault, settings: Any) -> None:
         vault.call("POST", "sys/mounts/auronexa", {"type": "kv", "options": {"version": "2"}})
     for path, fields in ((LLM_PATH, LLM_FIELDS), (SERVICES_PATH, SERVICE_FIELDS)):
         values = _secrets(settings, fields)
+        if path == SERVICES_PATH and "supabase_service_role_key" not in values:
+            key = _local_storage_key()
+            if key:
+                values["supabase_service_role_key"] = key
         vault.call("POST", f"auronexa/data/{path}", {"data": values})
         print(f"  kv auronexa/{path}: {len(values)} value(s) ({', '.join(sorted(values))})")
 

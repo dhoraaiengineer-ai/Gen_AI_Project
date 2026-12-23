@@ -16,7 +16,9 @@ NAMING_CONVENTION = {
     "pk": "pk_%(table_name)s",
 }
 
-EMBEDDING_DIMENSIONS = 1536
+# Local bi-encoder (BAAI/bge-small-en-v1.5, owner decision D5, ADR-046). A different model means
+# a new migration and re-ingestion: embeddings from different models are never mixed.
+EMBEDDING_DIMENSIONS = 384
 
 
 class Base(DeclarativeBase):

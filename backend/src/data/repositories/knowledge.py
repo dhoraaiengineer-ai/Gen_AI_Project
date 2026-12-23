@@ -182,6 +182,63 @@ class KnowledgeRepository:
                     await session.flush()
         return len(chunks)
 
+    async def index_document(
+        self,
+        *,
+        document_id: uuid.UUID,
+        doc: LoadedDocument,
+        meta: DocumentMeta,
+        content_hash: str,
+        strategy: str,
+        embedding_model: str,
+        chunks: Sequence[Chunk],
+        vectors: dict[str, list[float]],
+    ) -> int:
+        """Replace the chunks of an existing (uploaded) document and mark it indexed. Keeps the
+        document row, its versions and jobs (unlike ``replace_document``). One transaction."""
+        async with self.db.session() as session:
+            row = await session.get(Document, document_id)
+            if row is None:
+                raise NotFound("document not found")
+            await session.execute(
+                delete(DocumentChunk).where(DocumentChunk.document_id == document_id)
+            )
+            row.status = "needs_ocr" if doc.needs_ocr and not chunks else "ready"
+            row.content_hash = content_hash
+            row.strategy = strategy
+            row.embedding_model = embedding_model
+            row.chunk_count = len(chunks)
+            row.page_count = doc.page_count
+            row.error = "; ".join(doc.warnings)[:500] or None
+            row.meta = {"warnings": doc.warnings[:20]}
+            await session.flush()
+            for c in sorted(chunks, key=lambda c: c.level != "parent"):  # parents first (FK)
+                session.add(
+                    DocumentChunk(
+                        id=c.id,
+                        document_id=document_id,
+                        parent_id=c.parent_id,
+                        ordinal=c.ordinal,
+                        level=c.level,
+                        strategy=c.strategy,
+                        content=c.content,
+                        context_header=c.context_header,
+                        location=c.location,
+                        token_count=c.token_count,
+                        content_hash=_hash(c.content),
+                        embedding=vectors.get(c.id),
+                        doc_type=meta.doc_type,
+                        ticker=meta.ticker,
+                        fiscal_period=meta.fiscal_period,
+                        classification=meta.classification,
+                        effective_date=meta.effective_date,
+                        expiry_date=meta.expiry_date,
+                    )
+                )
+                if c.level in {"parent", "summary", "section"}:
+                    await session.flush()
+        return len(chunks)
+
     async def record_failure(self, source: str, meta: DocumentMeta, error: str, model: str) -> None:
         async with self.db.session() as session:
             await session.execute(delete(Document).where(Document.source == source))
