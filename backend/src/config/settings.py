@@ -156,6 +156,13 @@ class Settings(BaseSettings):
     ingestion_poll_seconds: float = Field(default=2.0, gt=0, le=60)
     ingestion_per_tenant_concurrency: int = Field(default=2, ge=1, le=20)
 
+    # --- agent runtime governance (ADR-048)
+    # AES-256-GCM key for LangGraph checkpoints (base64, 32 bytes); Vault platform/services.
+    checkpoint_encryption_key: SecretStr | None = None
+    run_timeout_seconds: float = Field(default=180.0, ge=10, le=1_800)  # whole supervisor run
+    run_max_steps: int = Field(default=60, ge=10, le=500)  # LangGraph recursion limit
+    run_cancel_poll_seconds: float = Field(default=1.0, gt=0, le=10)
+
     # --- Supabase
     supabase_url: str | None = None
     supabase_publishable_key: SecretStr | None = None
@@ -308,6 +315,7 @@ class Settings(BaseSettings):
         "vault_secret_id",
         "vault_dev_root_token",
         "supabase_service_role_key",
+        "checkpoint_encryption_key",
         mode="before",
     )
     @classmethod

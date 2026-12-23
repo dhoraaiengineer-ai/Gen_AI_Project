@@ -18,7 +18,9 @@ from sqlalchemy import (
     Numeric,
     String,
     Text,
+    UniqueConstraint,
     Uuid,
+    func,
     text,
 )
 from sqlalchemy.dialects.postgresql import ARRAY, JSONB
@@ -37,6 +39,15 @@ from src.db.base import Base, CreatedMixin, TenantScoped, TimestampMixin, in_lis
 AGENT_SCOPES = ("platform", "tenant")
 AGENT_STATUSES = ("active", "suspended", "revoked")
 AGENT_RISK_LEVELS = ("low", "medium", "high")
+WORKFLOW_STATUSES = (
+    "running",
+    "completed",
+    "paused",
+    "blocked",
+    "failed",
+    "timed_out",
+    "cancelled",
+)
 
 
 class AgentRecord(TimestampMixin, Base):
@@ -110,6 +121,38 @@ class AgentRun(TenantScoped, Base):
     cost_usd: Mapped[Decimal] = mapped_column(Numeric(12, 6), nullable=False, default=0)
     models_used: Mapped[list[str]] = mapped_column(JSONB, nullable=False, default=list)
     error: Mapped[str | None] = mapped_column(String(500))
+
+
+class WorkflowRun(TenantScoped, Base):
+    """One supervisor run: owner, status, budget use and cancellation (ADR-048)."""
+
+    __tablename__ = "workflow_runs"
+    __table_args__ = (
+        UniqueConstraint("thread_id"),
+        CheckConstraint(in_list("status", WORKFLOW_STATUSES), name="status"),
+        CheckConstraint("tokens_in >= 0 AND tokens_out >= 0 AND cost_usd >= 0", name="usage"),
+        Index("ix_workflow_runs_request_id", "request_id"),
+        Index("ix_workflow_runs_status_started", "status", "started_at"),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=uuid.uuid4)
+    request_id: Mapped[str] = mapped_column(String(64), nullable=False)
+    thread_id: Mapped[str] = mapped_column(String(80), nullable=False)
+    user_id: Mapped[uuid.UUID | None] = mapped_column(Uuid)
+    role: Mapped[str] = mapped_column(String(30), nullable=False)
+    status: Mapped[str] = mapped_column(String(12), nullable=False, server_default="running")
+    started_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), nullable=False
+    )
+    finished_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    duration_ms: Mapped[int | None] = mapped_column(Integer)
+    tokens_in: Mapped[int] = mapped_column(Integer, nullable=False, server_default="0")
+    tokens_out: Mapped[int] = mapped_column(Integer, nullable=False, server_default="0")
+    cost_usd: Mapped[Decimal] = mapped_column(Numeric(12, 6), nullable=False, server_default="0")
+    models_used: Mapped[list[str]] = mapped_column(JSONB, nullable=False, server_default="[]")
+    error: Mapped[str | None] = mapped_column(String(300))
+    cancel_requested_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    cancel_requested_by: Mapped[uuid.UUID | None] = mapped_column(Uuid)
 
 
 class AgentEvent(TenantScoped, CreatedMixin, Base):

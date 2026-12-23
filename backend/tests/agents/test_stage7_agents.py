@@ -28,6 +28,7 @@ class FakeApprovals:
         self.items[aid] = {
             "approvalId": aid,
             "requestId": kw["request_id"],
+            "threadId": kw["thread_id"],
             "status": "pending",
             "requestedBy": kw["requested_by"],
             "proposal": kw["proposal"],
@@ -49,6 +50,14 @@ class FakeApprovals:
 
 
 PM = Caller(tenant_id=TENANT, role="portfolio_manager", user_id="u-pm")
+
+
+def _thread(approvals: FakeApprovals, report: dict[str, Any]) -> str:
+    """The paused run's checkpoint thread, as the API reads it from the approval record."""
+    thread: str = approvals.items[report["approval"]["approvalId"]]["threadId"]
+    return thread
+
+
 FRAUD = Caller(tenant_id=TENANT, role="fraud_analyst", user_id="u-fa")
 
 
@@ -91,11 +100,13 @@ async def test_rebalance_pauses_for_approval_and_resumes_with_drafts() -> None:
     assert pending["required"] is True and pending["status"] == "pending"
     assert len(pending["draftOrders"]) == 2 and approvals.created == 1
 
+    thread = _thread(approvals, report)
+    assert thread.startswith("run_") and thread != report["requestId"]  # server-generated
     with pytest.raises(Forbidden):  # requester cannot approve their own proposal
-        await runner.resume(report["requestId"], {"approve": True, "decidedBy": "u-pm"})
+        await runner.resume(thread, {"approve": True, "decidedBy": "u-pm"})
 
     final = await runner.resume(
-        report["requestId"], {"approve": True, "decidedBy": "u-compliance", "note": "ok"}
+        thread, {"approve": True, "decidedBy": "u-compliance", "note": "ok"}
     )
     assert final["approval"]["status"] == "approved"
     assert [o["ticker"] for o in final["approval"]["createdDraftOrders"]] == ["NVTK", "ACME"]
@@ -110,7 +121,9 @@ async def test_rejected_approval_creates_no_orders() -> None:
     approvals = FakeApprovals()
     runner, _ = make_runner(FakeTools(), approvals=approvals, checkpointer=InMemorySaver())
     report = await runner.run("Propose a rebalance for Portfolio A", PM)
-    final = await runner.resume(report["requestId"], {"approve": False, "decidedBy": "u-cco"})
+    final = await runner.resume(
+        _thread(approvals, report), {"approve": False, "decidedBy": "u-cco"}
+    )
     assert final["approval"]["status"] == "rejected"
     assert final["approval"]["createdDraftOrders"] == []
 
@@ -128,11 +141,14 @@ async def test_resume_refuses_other_tenant_and_unpaused_runs() -> None:
     report = await runner.run("Propose a rebalance for Portfolio A", PM)
     other = "0b6d0f0e-7a3c-4d7e-9a51-2f9c6d0e1a02"
     decision = {"approve": True, "decidedBy": "x"}
+    thread = _thread(approvals, report)
     with pytest.raises(Conflict):
-        await runner.resume(report["requestId"], decision, tenant_id=other)
-    assert await runner.pending_approval(report["requestId"], TENANT) is not None
+        await runner.resume(thread, decision, tenant_id=other)
+    assert await runner.pending_approval(thread, TENANT) is not None
     with pytest.raises(Conflict):
         await runner.resume("no-such-thread", decision)
+    with pytest.raises(Conflict):  # a request id (caller-supplied X-Request-ID) is not a thread
+        await runner.resume(report["requestId"], decision)
 
 
 async def test_follow_up_keeps_the_conversation_portfolio() -> None:

@@ -75,18 +75,29 @@ class DbAgentDirectory:
             for cached in [k for k in self._cache if k[0] == key]:
                 self._cache.pop(cached, None)
 
-    async def check(self, agent: str, tenant_id: str, tool: str) -> str | None:
-        entries = await self._entries(agent, str(tenant_id))
-        own = [e for e in entries if e.tenant_id == str(tenant_id)]
+    async def availability(self, agent: str, tenant_id: str) -> str | None:
+        """None when the agent may run for this tenant; otherwise why not (kill switch)."""
+        _, reason = await self._effective(agent, str(tenant_id))
+        return reason
+
+    async def _effective(self, agent: str, tenant_id: str) -> tuple[AgentEntry | None, str | None]:
+        entries = await self._entries(agent, tenant_id)
+        own = [e for e in entries if e.tenant_id == tenant_id]
         platform = [e for e in entries if e.tenant_id is None]
         candidates = own or platform  # a tenant's own record overrides the platform one
         if not candidates:
-            return f"agent {agent!r} is not registered"
+            return None, f"agent {agent!r} is not registered"
         entry = candidates[0]
         if entry.status != ACTIVE:
-            return f"agent {agent!r} is {entry.status}"
+            return entry, f"agent {agent!r} is {entry.status}"
         if entry.expires_at is not None and entry.expires_at <= datetime.now(UTC):
-            return f"agent {agent!r} registration has expired"
+            return entry, f"agent {agent!r} registration has expired"
+        return entry, None
+
+    async def check(self, agent: str, tenant_id: str, tool: str) -> str | None:
+        entry, reason = await self._effective(agent, str(tenant_id))
+        if reason is not None or entry is None:
+            return reason
         if tool not in entry.allowed_tools:
             return f"agent {agent!r} is not granted {tool!r} in the registry"
         return None

@@ -15,6 +15,7 @@ class FinanceState(TypedDict, total=False):
     # request context
     request_id: str
     trace_id: str
+    thread_id: str  # server-generated checkpoint thread (ADR-048)
     tenant_id: str
     user_id: str | None
     role: str

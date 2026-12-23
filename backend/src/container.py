@@ -45,14 +45,16 @@ from src.data.repositories.ml import MlRepository
 from src.data.repositories.model_registry import ModelRegistry
 from src.data.repositories.payments import PaymentsRepository
 from src.data.repositories.portfolio import PortfolioRepository
+from src.data.repositories.runs import WorkflowRunRepository
 from src.data.repositories.telemetry import DbA2ARecorder, DbToolCallRecorder, TelemetryWriter
-from src.db.checkpointer import Checkpointer
+from src.db.checkpointer import Checkpointer, decode_key
 from src.db.session import CredentialSource, Database
 from src.ingestion.intake import DocumentIntake
 from src.ingestion.scanning import MalwareScanner, SignatureScanner
 from src.ingestion.worker import IngestionWorker
 from src.mcp.client import McpGateway, http_servers, in_process_servers
 from src.ml.registry import ModelStore, tracking_uri_for
+from src.orchestration.control import RunControl
 from src.orchestration.graph import GraphDeps, build_graph
 from src.orchestration.memory import ConversationMemory
 from src.orchestration.routing import (
@@ -314,8 +316,11 @@ class Container:
     async def checkpointer(self) -> Any:
         """Postgres saver (session pooler) so approval pauses survive restarts."""
         if self._checkpointer is None:
+            key = self.settings.checkpoint_encryption_key
             checkpointer = Checkpointer(
-                self.settings.session_database_url, credentials=self.db_credentials
+                self.settings.session_database_url,
+                encryption_key=decode_key(key.get_secret_value()) if key else None,
+                credentials=self.db_credentials,
             )
             await checkpointer.start()
             self._checkpointer = checkpointer
@@ -590,6 +595,24 @@ class Container:
             graph,
             token_budget=s.llm_request_token_budget,
             approvals=self.approvals if persist_approvals else None,
+            control=self.run_control(record=persist_approvals),
+        )
+
+    def run_control(self, *, record: bool = True) -> RunControl:
+        """Budgets, cancellation and the kill switch for supervisor runs (ADR-048)."""
+        s = self.settings
+        directory = self.agent_directory if self.db is not None else None
+        return RunControl(
+            kv=self.kv,
+            store=WorkflowRunRepository(self.db) if record and self.db is not None else None,
+            availability=(
+                (lambda tenant: directory.availability("supervisor", tenant))
+                if directory is not None
+                else None
+            ),
+            timeout_seconds=s.run_timeout_seconds,
+            max_steps=s.run_max_steps,
+            poll_seconds=s.run_cancel_poll_seconds,
         )
 
     async def a2a_server(self) -> A2AServer:

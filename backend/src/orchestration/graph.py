@@ -404,7 +404,7 @@ def build_graph(deps: GraphDeps) -> Any:
         extra = state["agent_results"]["portfolio"]["extra"]
         approval = await deps.approvals.create(
             request_id=state["request_id"],
-            thread_id=state["request_id"],
+            thread_id=state.get("thread_id") or state["request_id"],
             portfolio_code=state.get("portfolio_id"),
             proposal={"orders": extra["draftOrders"], "question": state.get("question", "")},
             reasons=list(built.get("approval", {}).get("reasons", [])),

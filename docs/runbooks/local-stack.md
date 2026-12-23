@@ -145,6 +145,21 @@ uv run python -m scripts.supply_chain       # SBOMs, vulnerability scans, manife
 Bringing a suspended model back needs `approve` with a passed evaluation run that covered it.
 After changing `infrastructure/opa/policies/auronexa/data.json`, run `docker compose restart opa`.
 
+## Agent runs (ADR-048)
+
+```powershell
+cd backend
+uv run python -m scripts.agent_status set supervisor suspended --reason "INC-…"   # stop all runs
+uv run python -m scripts.agent_status set supervisor active --reason "resolved"
+uv run python -m scripts.api_call pm GET /api/v1/runs/<requestId>          # status and budget use
+uv run python -m scripts.api_call pm POST /api/v1/runs/<requestId>/cancel  # owner or admin
+```
+
+Checkpoints are encrypted with `CHECKPOINT_ENCRYPTION_KEY` (Vault `platform/services`). Without
+it, runs cannot pause for approval. After adding or rotating the key, run
+`scripts.vault_bootstrap`. Rotating the key makes paused runs unreadable, so decide pending
+approvals first.
+
 The backend's readiness (`GET /health/ready`) requires OPA and Vault (and Keycloak once
 `KEYCLOAK_ISSUER_URL` is set): if one is down it answers 503 — fail closed.
 

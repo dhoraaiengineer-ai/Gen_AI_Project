@@ -130,6 +130,26 @@ class DependencyTimeout(AppError):
     retryable = True
 
 
+class RunTimedOut(DependencyTimeout):
+    """A supervisor run exceeded its wall-clock budget (ADR-048)."""
+
+    code = "run_timed_out"
+    retryable = False
+
+
+class RunCancelled(AppError):
+    """A supervisor run was cancelled by its owner or an administrator (ADR-048)."""
+
+    status_code = 409
+    code = "run_cancelled"
+
+
+class RuntimeDisabled(ProviderUnavailable):
+    """Agent runs are switched off for this tenant or the platform (kill switch, ADR-048)."""
+
+    code = "runtime_disabled"
+
+
 # Quota (daily/billing) vs short-term rate limit. Groq daily limits say "tokens per day (TPD)".
 _QUOTA_MARKERS = ("quota", "insufficient_quota", "exceeded your", "tokens per day", "per day")
 

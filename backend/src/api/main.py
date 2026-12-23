@@ -24,6 +24,7 @@ from src.api.routes.health import router as health_router
 from src.api.routes.knowledge import router as knowledge_router
 from src.api.routes.metrics import router as metrics_router
 from src.api.routes.portfolio import router as portfolio_router
+from src.api.routes.runs import router as runs_router
 from src.config.settings import Settings, get_settings
 from src.container import Container
 from src.core.logging import configure_logging
@@ -113,20 +114,24 @@ def create_app(settings: Settings | None = None, container: Container | None = N
     )
     app.add_middleware(RequestContextMiddleware)
     install_error_handlers(app)
-    app.include_router(health_router)
-    app.include_router(metrics_router)
-    app.include_router(portfolio_router)
-    app.include_router(chat_router)
-    app.include_router(analysis_router)
-    app.include_router(approvals_router)
-    app.include_router(knowledge_router)
-    app.include_router(dashboard_router)
-    app.include_router(audit_router)
-    app.include_router(conversations_router)
-    app.include_router(config_router)
-    app.include_router(governance_router)
-    app.include_router(a2a_router)
-    app.include_router(a2a_cards_router)
+    for router in (
+        health_router,
+        metrics_router,
+        portfolio_router,
+        chat_router,
+        analysis_router,
+        approvals_router,
+        knowledge_router,
+        dashboard_router,
+        audit_router,
+        conversations_router,
+        config_router,
+        governance_router,
+        runs_router,
+        a2a_router,
+        a2a_cards_router,
+    ):
+        app.include_router(router)
     return app
 
 

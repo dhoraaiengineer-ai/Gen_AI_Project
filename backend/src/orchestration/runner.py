@@ -1,21 +1,33 @@
-"""Supervisor runner: run the graph for one question, returning the report or streaming events."""
+"""Supervisor runner: run the graph for one question, returning the report or streaming events.
+
+Every run is governed (ADR-048): the kill switch is checked first; the run gets a
+server-generated checkpoint thread (never the caller's request id); it executes under a
+wall-clock budget and step limit and can be cancelled from any instance; its outcome is recorded
+in ``workflow_runs``; and its checkpoints are deleted when it finishes, unless it is paused
+waiting for a human decision.
+"""
 
 from __future__ import annotations
 
+import asyncio
 import logging
 import time
 from collections.abc import AsyncIterator
 from dataclasses import dataclass
 from typing import Any, Protocol
 
+from langgraph.errors import GraphRecursionError
 from langgraph.types import Command
 
 from src.core.context import new_request_id, new_trace_id
-from src.core.errors import Conflict
+from src.core.errors import AppError, Conflict, RunCancelled, RunTimedOut
 from src.core.metrics import TTFE, TTFT
 from src.core.tokens import start_meter, stop_meter
+from src.orchestration.control import RunControl, new_thread_id
 
 logger = logging.getLogger(__name__)
+
+_DONE = object()
 
 
 @dataclass(frozen=True)
@@ -31,18 +43,47 @@ class ApprovalDecider(Protocol):
     ) -> dict[str, Any]: ...
 
 
+def _status(state: dict[str, Any], paused: bool) -> str:
+    if paused:
+        return "paused"
+    return "blocked" if state.get("blocked") else "completed"
+
+
 class SupervisorRunner:
     def __init__(
-        self, graph: Any, token_budget: int = 12_000, approvals: ApprovalDecider | None = None
+        self,
+        graph: Any,
+        token_budget: int = 12_000,
+        approvals: ApprovalDecider | None = None,
+        control: RunControl | None = None,
     ) -> None:
         self.graph = graph
         self.token_budget = token_budget
         self.approvals = approvals
+        self.control = control or RunControl()
 
-    @staticmethod
-    def config(thread_id: str) -> dict[str, Any]:
-        """Checkpoint thread = request id (approvals resume on the same thread)."""
-        return {"configurable": {"thread_id": thread_id}}
+    def config(self, thread_id: str) -> dict[str, Any]:
+        return {
+            "configurable": {"thread_id": thread_id},
+            "recursion_limit": self.control.max_steps,
+        }
+
+    # ------------------------------------------------------------------ checkpoints
+    async def _is_paused(self, thread_id: str) -> bool:
+        if getattr(self.graph, "checkpointer", None) is None:
+            return False
+        snapshot = await self.graph.aget_state(self.config(thread_id))
+        return "await_decision" in (snapshot.next or ())
+
+    async def _discard(self, thread_id: str) -> None:
+        """Retention: a finished run keeps no checkpoint state."""
+        saver = getattr(self.graph, "checkpointer", None)
+        if saver is None:
+            return
+        try:
+            await saver.adelete_thread(thread_id)
+        except Exception:
+            logger.exception("checkpoint cleanup failed", extra={"thread_id": thread_id})
 
     async def pending_approval(
         self, thread_id: str, tenant_id: str | None = None
@@ -83,10 +124,24 @@ class SupervisorRunner:
             "note": decision.get("note"),
             "draftOrders": result.get("draftOrders", []),
         }
-        state = await self.graph.ainvoke(Command(resume=outcome), self.config(thread_id))
+        started = time.monotonic()
+        tenant = str(tenant_id or "")
+        try:
+            state = await self.control.supervise(
+                self.graph.ainvoke(Command(resume=outcome), self.config(thread_id)),
+                tenant_id=tenant, thread_id=thread_id, started=started,
+            )  # fmt: skip
+        except (RunTimedOut, RunCancelled) as exc:
+            await self.control.record_end(thread_id, status=_interrupted(exc), started=started,
+                                          usage={}, error=exc.message)  # fmt: skip
+            await self._discard(thread_id)
+            raise
+        await self.control.record_end(thread_id, status="completed", started=started, usage={})
+        await self._discard(thread_id)
         report: dict[str, Any] = state["report"]
         return report
 
+    # ------------------------------------------------------------------ runs
     def _initial(
         self,
         question: str,
@@ -94,6 +149,7 @@ class SupervisorRunner:
         *,
         request_id: str | None,
         trace_id: str | None,
+        thread_id: str,
         history: list[dict[str, Any]] | None = None,
         forced: dict[str, Any] | None = None,
     ) -> dict[str, Any]:
@@ -102,6 +158,7 @@ class SupervisorRunner:
             "forced": forced or {},
             "request_id": request_id or new_request_id(),
             "trace_id": trace_id or new_trace_id(),
+            "thread_id": thread_id,
             "tenant_id": caller.tenant_id,
             "role": caller.role,
             "user_id": caller.user_id,
@@ -110,6 +167,37 @@ class SupervisorRunner:
             "errors": [],
             "assumptions": [],
         }
+
+    async def _begin(
+        self,
+        question: str,
+        caller: Caller,
+        *,
+        request_id: str | None,
+        trace_id: str | None,
+        history: list[dict[str, Any]] | None,
+        forced: dict[str, Any] | None = None,
+    ) -> dict[str, Any]:
+        await self.control.ensure_enabled(caller.tenant_id)  # kill switch before any work
+        initial = self._initial(
+            question, caller, request_id=request_id, trace_id=trace_id,
+            thread_id=new_thread_id(), history=history, forced=forced,
+        )  # fmt: skip
+        await self.control.record_start(
+            request_id=initial["request_id"], thread_id=initial["thread_id"],
+            user_id=caller.user_id, role=caller.role,
+        )  # fmt: skip
+        return initial
+
+    async def _finish(
+        self, thread_id: str, state: dict[str, Any], started: float, usage: dict[str, Any]
+    ) -> None:
+        paused = await self._is_paused(thread_id)
+        await self.control.record_end(
+            thread_id, status=_status(state, paused), started=started, usage=usage
+        )
+        if not paused:
+            await self._discard(thread_id)
 
     async def run(
         self,
@@ -121,24 +209,39 @@ class SupervisorRunner:
         history: list[dict[str, Any]] | None = None,
         forced: dict[str, Any] | None = None,
     ) -> dict[str, Any]:
-        started = time.perf_counter()
+        started = time.monotonic()
+        initial = await self._begin(question, caller, request_id=request_id, trace_id=trace_id,
+                                    history=history, forced=forced)  # fmt: skip
+        thread = initial["thread_id"]
         meter, token = start_meter(self.token_budget)
-        initial = self._initial(
-            question,
-            caller,
-            request_id=request_id,
-            trace_id=trace_id,
-            history=history,
-            forced=forced,
-        )
         try:
-            state = await self.graph.ainvoke(initial, self.config(initial["request_id"]))
+            state = await self.control.supervise(
+                self.graph.ainvoke(initial, self.config(thread)),
+                tenant_id=caller.tenant_id, thread_id=thread, started=started,
+            )  # fmt: skip
+        except (RunTimedOut, RunCancelled, GraphRecursionError, AppError, Exception) as exc:
+            await self._failed(thread, exc, started, meter.summary())
+            raise _public(exc) from exc
         finally:
             stop_meter(token)
+        await self._finish(thread, state, started, meter.summary())
         report: dict[str, Any] = state["report"]
-        report["durationMs"] = round((time.perf_counter() - started) * 1000)
+        report["durationMs"] = round((time.monotonic() - started) * 1000)
         report["usage"] = meter.summary()
         return report
+
+    async def _failed(
+        self, thread: str, exc: BaseException, started: float, usage: dict[str, Any]
+    ) -> None:
+        status = _interrupted(exc)
+        message = exc.message if isinstance(exc, AppError) else type(exc).__name__
+        await self.control.record_end(thread, status=status, started=started, usage=usage,
+                                      error=message)  # fmt: skip
+        await self._discard(thread)
+        if status == "failed":
+            logger.warning(
+                "supervisor run failed", extra={"thread_id": thread, "error": type(exc).__name__}
+            )
 
     async def stream(
         self,
@@ -149,42 +252,119 @@ class SupervisorRunner:
         trace_id: str | None = None,
         history: list[dict[str, Any]] | None = None,
     ) -> AsyncIterator[dict[str, Any]]:
-        """Yield progress events (step, plan, agent_start/end, token, report, error, done)."""
-        started = time.perf_counter()
-        first_event = first_token = True
-        initial = self._initial(
+        """Yield progress events (start, step, plan, agent_start/end, token, report, error, done).
+
+        The graph runs in a producer task under the same budget and cancellation as ``run``;
+        this generator only relays its events."""
+        started = time.monotonic()
+        initial = await self._begin(
             question, caller, request_id=request_id, trace_id=trace_id, history=history
         )
+        thread = initial["thread_id"]
         meter, token = start_meter(self.token_budget)
+        queue: asyncio.Queue[Any] = asyncio.Queue()
+        final: dict[str, Any] = {}
+
+        async def produce() -> None:
+            try:
+                async for mode, chunk in self.graph.astream(
+                    initial, self.config(thread), stream_mode=["custom", "values"]
+                ):
+                    if mode == "values":
+                        final.clear()
+                        final.update(chunk)
+                    else:
+                        await queue.put(chunk)
+            finally:
+                await queue.put(_DONE)
+
         yield {"event": "start", "requestId": initial["request_id"], "traceId": initial["trace_id"]}
+        supervised = asyncio.ensure_future(
+            self.control.supervise(
+                produce(), tenant_id=caller.tenant_id, thread_id=thread, started=started
+            )
+        )
+        clock = _StreamClock(started)
+        failure: BaseException | None = None
         try:
-            async for mode, chunk in self.graph.astream(
-                initial, self.config(initial["request_id"]), stream_mode=["custom", "updates"]
-            ):
-                if mode != "custom":
-                    continue
-                if first_event:
-                    TTFE.observe(time.perf_counter() - started)
-                    first_event = False
-                if chunk.get("event") == "token" and first_token:
-                    TTFT.observe(time.perf_counter() - started)
-                    first_token = False
-                if chunk.get("event") == "report":
-                    chunk["report"]["durationMs"] = round((time.perf_counter() - started) * 1000)
-                    chunk["report"]["usage"] = meter.summary()
-                yield chunk
-        except Exception as exc:  # stream an error event instead of breaking the connection
-            logger.exception("supervisor stream failed")
-            yield {
-                "event": "error",
-                "message": "The analysis failed.",
-                "code": type(exc).__name__,
-                "requestId": initial["request_id"],
-            }
+            async for chunk in _relay(queue, supervised):
+                yield clock.stamp(chunk, meter.summary)
+            await supervised  # surface a failure raised after the last event
+        except Exception as exc:
+            failure = exc
         finally:
             stop_meter(token)
+            if not supervised.done():
+                supervised.cancel()
+                await asyncio.wait({supervised})
+        if failure is None:
+            await self._finish(thread, final, started, meter.summary())
+        else:
+            await self._failed(thread, failure, started, meter.summary())
+            yield _error_event(failure, initial["request_id"])
         yield {
             "event": "done",
-            "durationMs": round((time.perf_counter() - started) * 1000),
+            "durationMs": round((time.monotonic() - started) * 1000),
             "usage": meter.summary(),
         }
+
+
+async def _relay(queue: asyncio.Queue[Any], producer: asyncio.Future[Any]) -> AsyncIterator[Any]:
+    """Chunks from ``queue`` until the producer is done; the producer's failure is raised."""
+    while True:
+        getter = asyncio.ensure_future(queue.get())
+        done, _ = await asyncio.wait({getter, producer}, return_when=asyncio.FIRST_COMPLETED)
+        if getter not in done:
+            getter.cancel()
+            if producer.exception() is not None:
+                raise producer.exception()  # type: ignore[misc]
+            continue
+        chunk = getter.result()
+        if chunk is _DONE:
+            return
+        yield chunk
+
+
+class _StreamClock:
+    """Time-to-first-event/token metrics and run timing on the report event."""
+
+    def __init__(self, started: float) -> None:
+        self.started, self.first_event, self.first_token = started, True, True
+
+    def stamp(self, chunk: dict[str, Any], usage: Any) -> dict[str, Any]:
+        elapsed = time.monotonic() - self.started
+        if self.first_event:
+            TTFE.observe(elapsed)
+            self.first_event = False
+        if chunk.get("event") == "token" and self.first_token:
+            TTFT.observe(elapsed)
+            self.first_token = False
+        if chunk.get("event") == "report":
+            chunk["report"]["durationMs"] = round(elapsed * 1000)
+            chunk["report"]["usage"] = usage()
+        return chunk
+
+
+def _error_event(failure: BaseException, request_id: str) -> dict[str, Any]:
+    public = _public(failure)
+    if not isinstance(failure, AppError):
+        logger.error("supervisor stream failed", exc_info=failure)
+    return {"event": "error", "message": public.message, "code": public.code,
+            "requestId": request_id}  # fmt: skip
+
+
+def _interrupted(exc: BaseException) -> str:
+    if isinstance(exc, RunTimedOut):
+        return "timed_out"
+    if isinstance(exc, RunCancelled):
+        return "cancelled"
+    return "failed"
+
+
+def _public(exc: BaseException) -> AppError:
+    """What the caller sees: governed errors as they are, anything else without details."""
+    if isinstance(exc, AppError):
+        return exc
+    if isinstance(exc, GraphRecursionError):
+        return RunTimedOut("the run exceeded its step limit")
+    return AppError("The analysis failed.")

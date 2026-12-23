@@ -10,6 +10,7 @@ from src.db.models.agents import (
     Message,
     Notification,
     NotificationRead,
+    WorkflowRun,
 )
 from src.db.models.governance import EvaluationRun, ModelHistory, ModelRecord
 from src.db.models.knowledge import (
@@ -71,4 +72,5 @@ __all__ = [
     "Trade",
     "Transaction",
     "User",
+    "WorkflowRun",
 ]
