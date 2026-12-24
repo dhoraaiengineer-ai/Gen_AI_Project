@@ -60,6 +60,16 @@ def has_permission(role: Role | str, permission: str) -> bool:
         return False
 
 
+def readable_ceiling(role: Role | str) -> str:
+    """The most sensitive classification this role may read (its runs' data ceiling)."""
+    try:
+        allowed = CLASSIFICATION_ACCESS[Role(role)]
+    except ValueError:
+        return "public"
+    order = ("public", "internal", "restricted", "confidential")
+    return max(allowed, key=order.index, default="public")
+
+
 def role_rank(role: Role | str) -> int:
     try:
         return ROLE_DESCRIPTIONS[Role(role)][0]

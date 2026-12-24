@@ -26,9 +26,9 @@ class RedisKV:
     async def set(self, key: str, value: str, ttl_seconds: int) -> None:
         await self._client.set(key, value, ex=ttl_seconds)
 
-    async def incr(self, key: str, ttl_seconds: int) -> int:
+    async def incr(self, key: str, ttl_seconds: int, amount: int = 1) -> int:
         async with self._client.pipeline(transaction=True) as pipe:
-            pipe.incr(key)
+            pipe.incrby(key, amount)
             pipe.expire(key, ttl_seconds, nx=True)
             value, _ = await pipe.execute()
         return int(value)

@@ -21,6 +21,7 @@ from __future__ import annotations
 import logging
 import time
 from collections.abc import AsyncIterator, Callable, Iterator, Sequence
+from contextvars import ContextVar
 from typing import Any, Literal, cast
 
 from langchain_core.language_models import LanguageModelInput
@@ -61,6 +62,11 @@ PRICING_PER_MTOK: dict[str, tuple[float, float]] = {
     "openai/gpt-oss-20b": (0.10, 0.50),
     "qwen/qwen3-32b": (0.29, 0.59),
 }
+
+
+# Set while an admitted async call runs: LangChain may execute the sync path in a thread for
+# models without native async support; that path is then part of a governed call.
+_ADMITTED: ContextVar[bool] = ContextVar("llm_call_admitted", default=False)
 
 
 def _on_circuit_change(key: str, state: CircuitState) -> None:
@@ -133,6 +139,26 @@ def make_resilient[M: BaseChatModel](base: type[M]) -> type[M]:
         provider_name: str = "openai"
         chat_attempts: int = 2  # one retry for transient errors
         has_fallback: bool = False
+        gateway: Any = None  # LlmGateway (ADR-049): admits and accounts every async call
+        purpose: str = "other"
+
+        def _sync_refused(self) -> None:
+            if self.gateway is not None and not _ADMITTED.get():
+                raise ProviderError("synchronous model calls bypass the LLM gateway; use async")
+
+        async def _admit(self) -> None:
+            if self.gateway is not None:
+                await self.gateway.admit(self._key(), self.purpose)
+
+        async def _account(
+            self, started: float, tokens_in: int, tokens_out: int, status: str
+        ) -> None:
+            if self.gateway is not None:
+                await self.gateway.account(
+                    self._key(), self.purpose, tokens_in=tokens_in, tokens_out=tokens_out,
+                    cost_usd=estimate_cost(self._model(), tokens_in, tokens_out),
+                    latency_ms=round((time.perf_counter() - started) * 1000), status=status,
+                )  # fmt: skip
 
         def _key(self) -> str:
             return self.resilience_key or f"{self.provider_name}:{getattr(self, 'model_name', '')}"
@@ -157,6 +183,7 @@ def make_resilient[M: BaseChatModel](base: type[M]) -> type[M]:
             run_manager: Any = None,
             **kwargs: Any,
         ) -> ChatResult:
+            self._sync_refused()
             breaker = BREAKERS.get(self._key())
 
             def once() -> ChatResult:
@@ -187,19 +214,27 @@ def make_resilient[M: BaseChatModel](base: type[M]) -> type[M]:
             **kwargs: Any,
         ) -> ChatResult:
             breaker = BREAKERS.get(self._key())
+            await self._admit()
 
             async def once() -> ChatResult:
                 _check_budget()
                 breaker.before_call()
                 started = time.perf_counter()
+                token = _ADMITTED.set(True)
                 try:
                     result: ChatResult = await super(Resilient, self)._agenerate(
                         messages, stop=stop, run_manager=run_manager, **kwargs
                     )
                 except Exception as exc:
-                    raise self._fail(exc, started) from exc
+                    error = self._fail(exc, started)
+                    await self._account(started, 0, 0, error.code)
+                    raise error from exc
+                finally:
+                    _ADMITTED.reset(token)
                 breaker.record_success()
-                _record_success(self._key(), self._model(), started, *_usage_from_result(result))
+                usage = _usage_from_result(result)
+                _record_success(self._key(), self._model(), started, *usage)
+                await self._account(started, *usage, "ok")
                 return result
 
             try:
@@ -209,6 +244,7 @@ def make_resilient[M: BaseChatModel](base: type[M]) -> type[M]:
                 raise
 
         def _stream(self, *args: Any, **kwargs: Any) -> Iterator[ChatGenerationChunk]:
+            self._sync_refused()
             _check_budget()
             breaker = BREAKERS.get(self._key())
             breaker.before_call()
@@ -226,6 +262,7 @@ def make_resilient[M: BaseChatModel](base: type[M]) -> type[M]:
             _record_success(self._key(), self._model(), started, tokens_in, tokens_out)
 
         async def _astream(self, *args: Any, **kwargs: Any) -> AsyncIterator[ChatGenerationChunk]:
+            await self._admit()
             _check_budget()
             breaker = BREAKERS.get(self._key())
             breaker.before_call()
@@ -238,9 +275,12 @@ def make_resilient[M: BaseChatModel](base: type[M]) -> type[M]:
                     yield chunk
             except Exception as exc:
                 self._note_fallback()
-                raise self._fail(exc, started) from exc
+                error = self._fail(exc, started)
+                await self._account(started, tokens_in, tokens_out, error.code)
+                raise error from exc
             breaker.record_success()
             _record_success(self._key(), self._model(), started, tokens_in, tokens_out)
+            await self._account(started, tokens_in, tokens_out, "ok")
 
     Resilient.__name__ = Resilient.__qualname__ = f"Resilient{base.__name__}"
     return Resilient
@@ -261,13 +301,16 @@ def _needs_low_reasoning(model: str) -> bool:
 class LlmFactory:
     """Builds resilient chat models and fallback chains from settings."""
 
-    def __init__(self, settings: Settings, gate: ModelGate | None = None) -> None:
+    def __init__(
+        self, settings: Settings, gate: ModelGate | None = None, gateway: Any = None
+    ) -> None:
         """``gate(key, purpose)`` returns why a model may not be used (None = approved). Chains
         refuse every model without a gate (fail closed, ADR-047); ``chat()`` stays ungated for
         evaluating candidate models before approval (scripts.check_models, evaluation)."""
         self.settings = settings
         self.gate = gate
-        self._cache: dict[tuple[str, bool, float | None, int | None], BaseChatModel] = {}
+        self.gateway = gateway  # LlmGateway: tenant policy, budgets, cost ledger (ADR-049)
+        self._cache: dict[tuple[str, bool, float | None, int | None, str], BaseChatModel] = {}
 
     # ------------------------------------------------------------------ endpoints
     def _endpoint(self, provider: str) -> tuple[str | None, SecretStr | None]:
@@ -303,10 +346,14 @@ class LlmFactory:
         has_fallback: bool = False,
         temperature: float | None = None,
         max_tokens: int | None = None,
+        purpose: str = "other",
     ) -> BaseChatModel:
-        cache_key = (spec.key, has_fallback, temperature, max_tokens)
+        cache_key = (spec.key, has_fallback, temperature, max_tokens, purpose)
         if cache_key not in self._cache:
-            self._cache[cache_key] = self._build(spec, has_fallback, temperature, max_tokens)
+            model = self._build(spec, has_fallback, temperature, max_tokens)
+            if self.gateway is not None:
+                model.gateway, model.purpose = self.gateway, purpose  # type: ignore[attr-defined]
+            self._cache[cache_key] = model
         return self._cache[cache_key]
 
     def _build(
@@ -412,7 +459,9 @@ class LlmFactory:
     ) -> Runnable[Any, Any]:
         specs = self._chain(name)
         runnables = [
-            build(self.chat(s, has_fallback=i < len(specs) - 1, max_tokens=max_tokens))
+            build(
+                self.chat(s, has_fallback=i < len(specs) - 1, max_tokens=max_tokens, purpose=name)
+            )
             for i, s in enumerate(specs)
         ]
         if len(runnables) == 1:

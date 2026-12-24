@@ -20,10 +20,12 @@ from langgraph.errors import GraphRecursionError
 from langgraph.types import Command
 
 from src.core.context import new_request_id, new_trace_id
+from src.core.data_ceiling import data_ceiling
 from src.core.errors import AppError, Conflict, RunCancelled, RunTimedOut
 from src.core.metrics import TTFE, TTFT
 from src.core.tokens import start_meter, stop_meter
 from src.orchestration.control import RunControl, new_thread_id
+from src.security.rbac import readable_ceiling
 
 logger = logging.getLogger(__name__)
 
@@ -126,11 +128,13 @@ class SupervisorRunner:
         }
         started = time.monotonic()
         tenant = str(tenant_id or "")
+        snapshot = await self.graph.aget_state(self.config(thread_id))
         try:
-            state = await self.control.supervise(
-                self.graph.ainvoke(Command(resume=outcome), self.config(thread_id)),
-                tenant_id=tenant, thread_id=thread_id, started=started,
-            )  # fmt: skip
+            with data_ceiling(readable_ceiling(str(snapshot.values.get("role", "")))):
+                state = await self.control.supervise(
+                    self.graph.ainvoke(Command(resume=outcome), self.config(thread_id)),
+                    tenant_id=tenant, thread_id=thread_id, started=started,
+                )  # fmt: skip
         except (RunTimedOut, RunCancelled) as exc:
             await self.control.record_end(thread_id, status=_interrupted(exc), started=started,
                                           usage={}, error=exc.message)  # fmt: skip
@@ -215,10 +219,11 @@ class SupervisorRunner:
         thread = initial["thread_id"]
         meter, token = start_meter(self.token_budget)
         try:
-            state = await self.control.supervise(
-                self.graph.ainvoke(initial, self.config(thread)),
-                tenant_id=caller.tenant_id, thread_id=thread, started=started,
-            )  # fmt: skip
+            with data_ceiling(readable_ceiling(caller.role)):  # ADR-049
+                state = await self.control.supervise(
+                    self.graph.ainvoke(initial, self.config(thread)),
+                    tenant_id=caller.tenant_id, thread_id=thread, started=started,
+                )  # fmt: skip
         except (RunTimedOut, RunCancelled, GraphRecursionError, AppError, Exception) as exc:
             await self._failed(thread, exc, started, meter.summary())
             raise _public(exc) from exc
@@ -279,11 +284,12 @@ class SupervisorRunner:
                 await queue.put(_DONE)
 
         yield {"event": "start", "requestId": initial["request_id"], "traceId": initial["trace_id"]}
-        supervised = asyncio.ensure_future(
-            self.control.supervise(
-                produce(), tenant_id=caller.tenant_id, thread_id=thread, started=started
+        with data_ceiling(readable_ceiling(caller.role)):  # copied into the task (ADR-049)
+            supervised = asyncio.ensure_future(
+                self.control.supervise(
+                    produce(), tenant_id=caller.tenant_id, thread_id=thread, started=started
+                )
             )
-        )
         clock = _StreamClock(started)
         failure: BaseException | None = None
         try:

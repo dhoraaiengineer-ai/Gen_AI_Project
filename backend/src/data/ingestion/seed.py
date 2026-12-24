@@ -34,7 +34,8 @@ from src.security.rbac import DEFAULT_ROLE_PERMISSIONS, PERMISSIONS, ROLE_DESCRI
 logger = logging.getLogger(__name__)
 
 SEED_VERSION = "2026.10.08-3"  # -3: multi-tenancy (ADR-026)
-EMBEDDING_MODEL_DEFAULT = "euri:text-embedding-3-small"
+EMBEDDING_MODEL_DEFAULT = "local:BAAI/bge-small-en-v1.5"  # ADR-046 (D5)
+EMBEDDING_DIMENSIONS_DEFAULT = 384
 
 # Load order respects foreign keys. Truncation uses the reverse order.
 SEEDED_TABLES = (
@@ -170,6 +171,18 @@ TENANTS = (
     (DEMO_TENANT_ID, "northwind", "Northwind Asset Management", "demo"),
     (SECOND_TENANT_ID, "contoso", "Contoso Capital", "standard"),
 )
+# LLM Gateway policy per demo tenant (ADR-049): model allowlist and daily budgets.
+TENANT_LLM_POLICIES = {
+    DEMO_TENANT_ID: (
+        ["euri:gpt-4.1-mini", "gemini:gemini-3.8-flash", "groq:openai/gpt-oss-120b",
+         "groq:qwen/qwen3.8-27b", "groq:openai/gpt-oss-20b"],
+        {"llm_daily_tokens": 500_000, "llm_daily_cost_usd": 5, "llm_requests_per_minute": 120},
+    ),
+    SECOND_TENANT_ID: (
+        ["euri:gpt-4.1-mini"],
+        {"llm_daily_tokens": 200_000, "llm_daily_cost_usd": 2, "llm_requests_per_minute": 60},
+    ),
+}  # fmt: skip
 TENANT_TABLES = (
     "portfolios",
     "holdings",
@@ -494,10 +507,11 @@ def load(conn: psycopg.Connection[Any], ds: SeedDataset) -> dict[str, int]:
                 "SET slug = EXCLUDED.slug, name = EXCLUDED.name, plan = EXCLUDED.plan",
                 (tenant_id, slug, name, plan),
             )
-            conn.execute(
-                "INSERT INTO tenant_settings (tenant_id) VALUES (%s) "
+            models, limits = TENANT_LLM_POLICIES[tenant_id]
+            conn.execute(  # an operator's later changes are kept (DO NOTHING)
+                "INSERT INTO tenant_settings (tenant_id, model_policy, limits) VALUES (%s, %s, %s) "
                 "ON CONFLICT (tenant_id) DO NOTHING",
-                (tenant_id,),
+                (tenant_id, Jsonb({"allowed_models": models}), Jsonb(limits)),
             )
         conn.execute("TRUNCATE " + ", ".join(reversed(SEEDED_TABLES)) + " RESTART IDENTITY CASCADE")
         for name in SEEDED_TABLES:
@@ -520,8 +534,8 @@ def load(conn: psycopg.Connection[Any], ds: SeedDataset) -> dict[str, int]:
         for tenant_id, *_ in TENANTS:
             conn.execute(
                 "INSERT INTO kb_state (tenant_id, version, embedding_model, embedding_dimensions) "
-                "VALUES (%s, 0, %s, 1536) ON CONFLICT (tenant_id) DO NOTHING",
-                (tenant_id, EMBEDDING_MODEL_DEFAULT),
+                "VALUES (%s, 0, %s, %s) ON CONFLICT (tenant_id) DO NOTHING",
+                (tenant_id, EMBEDDING_MODEL_DEFAULT, EMBEDDING_DIMENSIONS_DEFAULT),
             )
         counts = ds.counts()
         conn.execute(

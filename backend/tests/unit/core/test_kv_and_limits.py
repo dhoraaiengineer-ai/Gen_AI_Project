@@ -28,11 +28,11 @@ class BrokenKV(MemoryKV):
         self.calls = 0
         self.broken = True
 
-    async def incr(self, key: str, ttl_seconds: int) -> int:
+    async def incr(self, key: str, ttl_seconds: int, amount: int = 1) -> int:
         self.calls += 1
         if self.broken:
             raise ConnectionError("redis down")
-        return await super().incr(key, ttl_seconds)
+        return await super().incr(key, ttl_seconds, amount)
 
 
 async def test_memory_kv_expiry_counters_and_lists() -> None:

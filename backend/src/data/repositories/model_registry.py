@@ -24,6 +24,7 @@ from typing import Any
 
 from sqlalchemy import select
 
+from src.core.data_ceiling import allows, current_ceiling
 from src.core.domain import MODEL_PURPOSES, MODEL_STATUSES
 from src.core.errors import Conflict, NotFound, ValidationFailed
 from src.core.tenancy import DEMO_TENANT_ID, tenant_scope
@@ -139,7 +140,14 @@ class ModelRegistry:
         group = self._entries.get(key)
         if not group:
             return f"model {key} is not registered"
-        if self.approved(key, purpose) is not None:
+        entry = self.approved(key, purpose)
+        if entry is not None:
+            level = current_ceiling()
+            if not allows(entry.max_classification, level):  # ADR-049 data ceiling
+                return (
+                    f"model {key} may receive at most {entry.max_classification} data; "
+                    f"this request carries {level}"
+                )
             return None
         statuses = sorted({e.status for e in group})
         if APPROVED in statuses:

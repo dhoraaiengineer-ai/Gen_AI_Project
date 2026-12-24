@@ -12,7 +12,7 @@ from src.db.models.agents import (
     NotificationRead,
     WorkflowRun,
 )
-from src.db.models.governance import EvaluationRun, ModelHistory, ModelRecord
+from src.db.models.governance import EvaluationRun, LlmUsage, ModelHistory, ModelRecord
 from src.db.models.knowledge import (
     Document,
     DocumentChunk,
@@ -50,6 +50,7 @@ __all__ = [
     "IngestionJob",
     "Instrument",
     "KbState",
+    "LlmUsage",
     "MarketData",
     "McpToolCall",
     "Message",

@@ -24,6 +24,16 @@ async def models(principal: Reviewer, container: Deps) -> dict[str, Any]:
     return await GovernancePresenter(container).models(principal)
 
 
+@router.get("/usage")
+async def usage(
+    principal: Reviewer,
+    container: Deps,
+    days: Annotated[int, Query(ge=1, le=90)] = 7,
+) -> dict[str, Any]:
+    """This tenant's LLM calls, tokens and estimated cost by day and model, and its policy."""
+    return await GovernancePresenter(container).usage(principal, days=days)
+
+
 @router.get("/evaluations")
 async def evaluations(
     principal: Reviewer,

@@ -40,6 +40,7 @@ from src.data.repositories.conversations import ConversationRepository
 from src.data.repositories.documents import DocumentRepository
 from src.data.repositories.identity import IdentityRepository
 from src.data.repositories.knowledge import KnowledgeRepository
+from src.data.repositories.llm_usage import LlmUsageRepository, TenantLlmPolicyRepository
 from src.data.repositories.market import MarketRepository, all_instruments
 from src.data.repositories.ml import MlRepository
 from src.data.repositories.model_registry import ModelRegistry
@@ -71,6 +72,7 @@ from src.providers.decisions import JevDecisionModel
 from src.providers.embeddings import GatedEmbeddings, build_embeddings
 from src.providers.kv import RedisKV
 from src.providers.llm import BREAKERS, LlmFactory
+from src.providers.llm_gateway import LlmGateway
 from src.providers.ocr import TesseractOcr
 from src.providers.opa import OpaPdp
 from src.providers.probes import keycloak_probe, opa_probe, url_probe, vault_probe
@@ -156,8 +158,19 @@ class Container:
         return ModelRegistry(self.db)
 
     @cached_property
+    def llm_gateway(self) -> LlmGateway | None:
+        """Tenant model policy, budgets and the cost ledger (ADR-049); needs the database."""
+        if self.db is None:
+            return None
+        return LlmGateway(
+            self.kv,
+            TenantLlmPolicyRepository(self.db).settings,
+            LlmUsageRepository(self.db),
+        )
+
+    @cached_property
     def llm(self) -> LlmFactory:
-        return LlmFactory(self.settings, gate=self.model_registry.denial)
+        return LlmFactory(self.settings, gate=self.model_registry.denial, gateway=self.llm_gateway)
 
     @cached_property
     def embeddings(self) -> Embeddings:

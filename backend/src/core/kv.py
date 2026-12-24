@@ -51,9 +51,9 @@ class MemoryKV:
     async def set(self, key: str, value: str, ttl_seconds: int) -> None:
         self._put(key, value, ttl_seconds)
 
-    async def incr(self, key: str, ttl_seconds: int) -> int:
+    async def incr(self, key: str, ttl_seconds: int, amount: int = 1) -> int:
         current = self._live(key)
-        value = int(current or 0) + 1
+        value = int(current or 0) + amount
         self._put(key, value, ttl_seconds, keep_expiry=current is not None)
         return value
 
@@ -109,8 +109,8 @@ class FallbackKV:
     async def set(self, key: str, value: str, ttl_seconds: int) -> None:
         await self._call("set", key, value, ttl_seconds)
 
-    async def incr(self, key: str, ttl_seconds: int) -> int:
-        result: int = await self._call("incr", key, ttl_seconds)
+    async def incr(self, key: str, ttl_seconds: int, amount: int = 1) -> int:
+        result: int = await self._call("incr", key, ttl_seconds, amount)
         return result
 
     async def push(self, key: str, value: str, *, keep: int, ttl_seconds: int) -> None:

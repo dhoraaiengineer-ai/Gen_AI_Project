@@ -4,13 +4,18 @@ from __future__ import annotations
 
 import uuid
 from datetime import datetime
+from decimal import Decimal
 from typing import Any
 
 from sqlalchemy import (
+    BigInteger,
     CheckConstraint,
     DateTime,
     ForeignKey,
+    Identity,
     Index,
+    Integer,
+    Numeric,
     String,
     Text,
     UniqueConstraint,
@@ -123,3 +128,32 @@ class EvaluationRun(TenantScoped, Base):
 
 # Newest runs first per suite (DESC, as in the migration).
 Index("ix_evaluation_runs_suite_created", EvaluationRun.suite, EvaluationRun.created_at.desc())
+
+
+LLM_PURPOSES = ("answer", "agent", "judge", "embedding", "reranker", "other")
+
+
+class LlmUsage(TenantScoped, Base):
+    """One model call, for cost attribution and quotas (ADR-049). No prompt or output text."""
+
+    __tablename__ = "llm_usage"
+    __table_args__ = (
+        CheckConstraint("tokens_in >= 0 AND tokens_out >= 0 AND cost_usd >= 0", name="usage"),
+        CheckConstraint(in_list("purpose", LLM_PURPOSES), name="purpose"),
+        Index("ix_llm_usage_tenant_created", "tenant_id", "created_at"),
+        Index("ix_llm_usage_request_id", "request_id"),
+    )
+
+    id: Mapped[int] = mapped_column(BigInteger, Identity(always=True), primary_key=True)
+    request_id: Mapped[str | None] = mapped_column(String(64))
+    user_id: Mapped[uuid.UUID | None] = mapped_column(Uuid)
+    model: Mapped[str] = mapped_column(String(160), nullable=False)
+    purpose: Mapped[str] = mapped_column(String(12), nullable=False)
+    tokens_in: Mapped[int] = mapped_column(Integer, nullable=False, server_default="0")
+    tokens_out: Mapped[int] = mapped_column(Integer, nullable=False, server_default="0")
+    cost_usd: Mapped[Decimal] = mapped_column(Numeric(12, 6), nullable=False, server_default="0")
+    latency_ms: Mapped[int | None] = mapped_column(Integer)
+    status: Mapped[str] = mapped_column(String(20), nullable=False)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), nullable=False
+    )

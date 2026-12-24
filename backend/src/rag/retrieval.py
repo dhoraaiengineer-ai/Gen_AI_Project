@@ -16,6 +16,7 @@ from typing import Any
 
 from langchain_core.embeddings import Embeddings
 
+from src.core.data_ceiling import data_ceiling, highest
 from src.core.domain import Role
 from src.core.errors import AppError
 from src.core.tokens import trim_to_tokens
@@ -215,7 +216,8 @@ class HybridRetriever:
         reranker = "none"
         pool = hits[: self.rerank_top_n]
         if rerank and pool:
-            scores, reranker = await self.rerankers.scores(query, [h.context for h in pool])
+            with data_ceiling(highest(h.classification for h in pool)):  # LLM re-ranker sees text
+                scores, reranker = await self.rerankers.scores(query, [h.context for h in pool])
             if scores is not None:
                 for h, s in zip(pool, scores, strict=True):
                     h.rerank_score = s

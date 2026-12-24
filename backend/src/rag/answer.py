@@ -19,6 +19,7 @@ from typing import Any
 
 from langchain_core.messages import HumanMessage, SystemMessage
 
+from src.core.data_ceiling import data_ceiling, highest
 from src.core.errors import AppError
 from src.core.tokens import estimate_tokens, trim_to_tokens
 from src.guardrails.checks import check_output, sanitise_untrusted
@@ -218,9 +219,11 @@ class GroundedAnswerer:
         citations = self._citations(relevant)
         if self.model_factory is not None:
             try:
-                reply = await self.model_factory().ainvoke(
-                    [SystemMessage(SYSTEM), HumanMessage(f"{context}\n\nQuestion: {question}")]
-                )
+                # Only models cleared for the most sensitive passage may see this context.
+                with data_ceiling(highest(h.classification for h in relevant)):
+                    reply = await self.model_factory().ainvoke(
+                        [SystemMessage(SYSTEM), HumanMessage(f"{context}\n\nQuestion: {question}")]
+                    )
                 text = str(reply.content).strip()
                 text, output_flags = check_output(text)
                 text, repaired = repair_citations(text, documents)

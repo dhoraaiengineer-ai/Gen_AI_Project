@@ -43,11 +43,11 @@ async def saver() -> AsyncIterator[Any]:
 
 def _raw(sql: str, params: tuple[Any, ...], tenant: str | None) -> list[tuple[Any, ...]]:
     assert APP_URL
-    with psycopg.connect(APP_URL.replace("+psycopg", ""), prepare_threshold=None) as conn:
-        with conn.transaction():
-            if tenant:
-                conn.execute("SELECT set_config('app.tenant_id', %s, true)", (tenant,))
-            return list(conn.execute(sql, params).fetchall())
+    url = APP_URL.replace("+psycopg", "")
+    with psycopg.connect(url, prepare_threshold=None) as conn, conn.transaction():
+        if tenant:
+            conn.execute("SELECT set_config('app.tenant_id', %s, true)", (tenant,))
+        return list(conn.execute(sql, params).fetchall())
 
 
 async def _put(saver: Any, thread: str) -> None:
