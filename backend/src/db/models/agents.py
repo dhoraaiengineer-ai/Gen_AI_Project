@@ -215,19 +215,33 @@ class McpToolCall(TenantScoped, CreatedMixin, Base):
     error_code: Mapped[str | None] = mapped_column(String(40))
 
 
+_CLASSES = ("public", "internal", "restricted", "confidential")
+
+
 class Conversation(TenantScoped, TimestampMixin, Base):
     __tablename__ = "conversations"
-    __table_args__ = (Index("ix_conversations_user_updated", "user_id", "updated_at"),)
+    __table_args__ = (
+        Index("ix_conversations_user_updated", "user_id", "updated_at"),
+        Index("ix_conversations_expires_at", "expires_at"),
+        CheckConstraint(in_list("classification", _CLASSES), name="classification"),
+    )
 
     id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=uuid.uuid4)
     user_id: Mapped[uuid.UUID] = mapped_column(Uuid, nullable=False)
     title: Mapped[str] = mapped_column(String(200), nullable=False)
+    classification: Mapped[str] = mapped_column(
+        String(12), nullable=False, server_default="internal"
+    )
+    expires_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, server_default=text("now() + interval '90 days'")
+    )
 
 
 class Message(TenantScoped, CreatedMixin, Base):
     __tablename__ = "messages"
     __table_args__ = (
         CheckConstraint(in_list("role", MESSAGE_ROLES), name="role"),
+        CheckConstraint(in_list("classification", _CLASSES), name="classification"),
         Index("ix_messages_conversation", "conversation_id", "id"),
     )
 
@@ -239,6 +253,9 @@ class Message(TenantScoped, CreatedMixin, Base):
     content: Mapped[str] = mapped_column(Text, nullable=False)
     request_id: Mapped[str | None] = mapped_column(String(64))
     meta: Mapped[dict[str, Any]] = mapped_column("metadata", JSONB, nullable=False, default=dict)
+    classification: Mapped[str] = mapped_column(
+        String(12), nullable=False, server_default="internal"
+    )
 
 
 class Notification(TenantScoped, CreatedMixin, Base):

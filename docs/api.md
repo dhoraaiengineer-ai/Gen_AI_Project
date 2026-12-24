@@ -49,6 +49,7 @@ Analysis bodies (camelCase): `{"portfolioId"?, "ticker"?, "transactionId"?, "cus
 | POST | `/api/v1/documents` (multipart: `file`, `docType`, `classification`, `ticker`, `fiscalPeriod`, `effectiveDate`) → `202` queued | `documents:write` | ✅ |
 | GET | `/api/v1/documents/{id}` (ingestion status), `/api/v1/documents/{id}/download` (60 s signed URL) | `dashboard:read` + classification clearance (else 404) | ✅ |
 | DELETE | `/api/v1/documents/{id}` | `documents:write` + classification clearance | ✅ |
+| DELETE | `/api/v1/conversations/{id}` (erase own conversation: history + short-term memory) | `agents:run` (own only, else 404) | ✅ |
 | GET | `/api/v1/runs/{requestId}` (status, timing, budget use) | `agents:run`: owner; `audit:read`: any run in the tenant (else 404) | ✅ |
 | POST | `/api/v1/runs/{requestId}/cancel` → `202` | `agents:run`: owner; `admin:manage`: any (else 404); paused runs: 409 | ✅ |
 | GET | `/api/v1/governance/usage[?days=]` (LLM calls, tokens, estimated cost by day/model + tenant policy) | `governance:read` | ✅ |

@@ -91,6 +91,16 @@ async def conversations(principal: Chatter, container: Deps) -> list[dict[str, A
     return await DashboardPresenter(container).conversations(principal)
 
 
+@conversations_router.delete("/{conversation_id}")
+async def erase_conversation(
+    conversation_id: Annotated[str, Path(pattern=r"^[0-9a-fA-F\-]{36}$")],
+    principal: Chatter,
+    container: Deps,
+) -> dict[str, Any]:
+    """Delete the caller's own conversation and its memory (ADR-050)."""
+    return await DashboardPresenter(container).erase_conversation(principal, conversation_id)
+
+
 @conversations_router.get("/{conversation_id}/messages")
 async def conversation_messages(
     conversation_id: Annotated[str, Path(pattern=r"^[0-9a-fA-F\-]{36}$")],

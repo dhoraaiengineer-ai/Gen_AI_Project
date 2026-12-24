@@ -16,6 +16,8 @@ from src.container import Container
 from src.core.cache import SWRCache
 from src.core.errors import Forbidden, NotFound, ProviderUnavailable
 from src.data.repositories.payments import recent_fraud_alerts
+from src.presenters.chat import ChatPresenter
+from src.security.audit import AuditEvent
 from src.security.auth import Principal
 from src.security.rbac import CLASSIFICATION_ACCESS
 from src.tools.base import ToolContext
@@ -143,7 +145,29 @@ class DashboardPresenter:
         return await self.container.conversations.recent(principal.user_id)
 
     async def messages(self, principal: Principal, conversation_id: str) -> list[dict[str, Any]]:
-        return await self.container.conversations.messages(conversation_id, principal.user_id)
+        """The caller's own conversation; messages above their current clearance are hidden."""
+        cleared = CLASSIFICATION_ACCESS.get(principal.role, frozenset())
+        return await self.container.conversations.messages(
+            conversation_id, principal.user_id, cleared
+        )
+
+    async def erase_conversation(
+        self, principal: Principal, conversation_id: str
+    ) -> dict[str, Any]:
+        """Erase the caller's own conversation: history and short-term memory (ADR-050)."""
+        erased = await self.container.memory.forget(ChatPresenter.owner(principal), conversation_id)
+        if not erased:
+            raise NotFound("conversation not found")
+        await self.container.audit.record(
+            AuditEvent(
+                action="conversation.delete",
+                decision="allow",
+                resource=f"conversation:{conversation_id}",
+                user_id=principal.user_id,
+                user_role=principal.role.value,
+            )
+        )
+        return {"conversationId": conversation_id, "deleted": True}
 
     async def activity(self) -> list[dict[str, Any]]:
         return await self.container.activity.recent_audit(50)

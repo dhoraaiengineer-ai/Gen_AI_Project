@@ -162,6 +162,7 @@ class Settings(BaseSettings):
     run_timeout_seconds: float = Field(default=180.0, ge=10, le=1_800)  # whole supervisor run
     run_max_steps: int = Field(default=60, ge=10, le=500)  # LangGraph recursion limit
     run_cancel_poll_seconds: float = Field(default=1.0, gt=0, le=10)
+    retention_purge_seconds: float = Field(default=3_600, ge=60, le=86_400)  # ADR-050
 
     # --- Supabase
     supabase_url: str | None = None

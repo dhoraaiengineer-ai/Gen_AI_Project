@@ -120,6 +120,7 @@ class Container:
     db_credentials: CredentialSource | None = None  # Vault short-lived logins (ADR-045)
     _worker_task: asyncio.Task[None] | None = None
     _worker_stop: asyncio.Event | None = None
+    _retention_task: asyncio.Task[None] | None = None
     _gateway: McpGateway | None = None
     _runner: SupervisorRunner | None = None
     _checkpointer: Checkpointer | None = None
@@ -427,6 +428,24 @@ class Container:
             audit=self.audit,
         )
 
+    def start_retention(self) -> None:
+        """Hourly purge of expired conversations in every tenant (ADR-050)."""
+        if self.db is None or self._retention_task is not None:
+            return
+        repo, interval = self.conversations, self.settings.retention_purge_seconds
+
+        async def loop() -> None:
+            while True:
+                try:
+                    removed = await repo.purge_expired()
+                    if removed:
+                        logger.info("expired conversations purged", extra={"count": removed})
+                except Exception:
+                    logger.exception("conversation retention purge failed")
+                await asyncio.sleep(interval)
+
+        self._retention_task = asyncio.get_running_loop().create_task(loop(), name="retention")
+
     def start_ingestion_worker(self) -> None:
         """Background worker in this process (ADR-046); no-op without a database or storage."""
         if not (self.settings.ingestion_worker_enabled and self.db and self.object_store):
@@ -665,6 +684,9 @@ class Container:
                 await asyncio.wait_for(self._worker_task, timeout=30)
             except TimeoutError:
                 self._worker_task.cancel()
+        if self._retention_task is not None:
+            self._retention_task.cancel()
+            await asyncio.wait({self._retention_task})
         registry = self.__dict__.get("model_registry")
         if registry is not None:
             await registry.aclose()

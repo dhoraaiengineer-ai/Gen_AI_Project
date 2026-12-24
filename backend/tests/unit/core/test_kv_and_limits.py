@@ -9,7 +9,7 @@ import pytest
 from src.core.errors import RateLimited
 from src.core.kv import FallbackKV, MemoryKV
 from src.core.rate_limit import Limit, RateLimiter
-from src.orchestration.memory import ConversationMemory
+from src.orchestration.memory import ConversationMemory, MemoryOwner
 
 
 class Clock:
@@ -82,13 +82,14 @@ class FailingStore:
         raise ConnectionError("db down")
 
 
-async def test_conversation_memory_round_trip_and_never_raises() -> None:
+async def test_conversation_memory_never_raises_and_never_trusts_the_caller_id() -> None:
+    """Store down: the turn runs without memory. The caller's conversation id is never used
+    unconfirmed (it could name another user's conversation) (ADR-050)."""
+    owner = MemoryOwner("t", "u1", frozenset({"public", "internal"}), "internal")
     memory = ConversationMemory(MemoryKV(), FailingStore())
-    cid = await memory.start("c1", "u1", "Why did risk rise?")
-    assert cid == "c1"  # store down → caller id kept
+    cid = await memory.start(owner, "c1", "Why did risk rise?")
+    assert cid == ""
     report = {"requestId": "r1", "intent": "portfolio_risk", "portfolio": "PF-A", "tickers": []}
-    await memory.remember("t", cid, "Why did risk rise?", report)
-    history = await memory.history("t", cid)
-    assert history[0]["portfolio"] == "PF-A" and history[0]["intent"] == "portfolio_risk"
-    assert await memory.history("other-tenant", cid) == []
-    assert await memory.history("t", None) == []
+    await memory.remember(owner, cid, report)  # no-op, no exception
+    assert await memory.history(owner, cid) == []
+    assert await memory.history(owner, None) == []

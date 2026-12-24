@@ -63,8 +63,9 @@ class AnalysisPresenter:
         )
         memory = self.container.memory
         runner = await self.container.supervisor()
-        cid = await memory.start(body.conversation_id, principal.user_id, question)
-        history = await memory.history(principal.tenant_id, cid)
+        owner = ChatPresenter.owner(principal)
+        cid = await memory.start(owner, body.conversation_id, question)
+        history = await memory.history(owner, cid)
         report = await runner.run(
             question,
             ChatPresenter._caller(principal),
@@ -72,7 +73,7 @@ class AnalysisPresenter:
             history=history,
             forced=forced,
         )
-        await memory.remember(principal.tenant_id, cid, question, report)
+        await memory.remember(owner, cid, report)
         return ChatResponse(
             request_id=str(report.get("requestId")), report=report, conversation_id=cid or None
         )
