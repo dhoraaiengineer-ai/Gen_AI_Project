@@ -44,6 +44,8 @@ Analysis bodies (camelCase): `{"portfolioId"?, "ticker"?, "transactionId"?, "cus
 | POST | `/api/v1/agents/run` | `agents:run` | ✅ |
 | GET | `/api/v1/approvals[?status=]`, `/api/v1/approvals/{id}` | `portfolio:propose` | ✅ |
 | POST | `/api/v1/approvals/{id}/decision` `{"approve", "note"?}` | `approvals:decide` (PM, compliance; not the requester) | ✅ |
+| POST | `/api/v1/approvals/{id}/escalate` `{"note"?}` (require a compliance officer) | `approvals:decide` | ✅ |
+| POST | `/api/v1/approvals/{id}/cancel` `{"note"?}` (paused run closed and purged) | proposer/approver; requester or admin enforced | ✅ |
 | POST | `/api/v1/rag/query` `{"question", "k"?, "docTypes"?, "ticker"?, "searchOnly"?}` | `agents:run` | ✅ |
 | GET | `/api/v1/documents` | `dashboard:read` (filtered by classification) | ✅ |
 | POST | `/api/v1/documents` (multipart: `file`, `docType`, `classification`, `ticker`, `fiscalPeriod`, `effectiveDate`) → `202` queued | `documents:write` | ✅ |

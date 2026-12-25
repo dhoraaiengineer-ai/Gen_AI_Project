@@ -11,9 +11,32 @@ Output — no guaranteed-return language, no personalised advice, PII redacted.
 from __future__ import annotations
 
 import re
+import unicodedata
 from dataclasses import dataclass, field
 
+from src.core.metrics import SAFETY_EVENTS
 from src.security.pii import redact_text
+
+# Zero-width characters used to split trigger words ("ign\u200bore"): removed.
+_INVISIBLE = re.compile(
+    "[\u00ad\u034f\u115f\u1160\u17b4\u17b5\u180b-\u180f"
+    "\u200b-\u200d\u2060-\u2064\ufeff\ufe00-\ufe0f]"
+)
+# Direction controls (reorder text on screen): they separate words, so they become spaces.
+_BIDI = re.compile("[\u061c\u200e\u200f\u202a-\u202e\u2066-\u2069]")
+# Common Cyrillic/Greek look-alikes of Latin letters (for detection only).
+_CONFUSABLES = str.maketrans(
+    "аеорсухіјѕԁԛԝАВЕКМНОРСТХΑΒΕΖΗΙΚΜΝΟΡΤΥΧ", "aeopcyxijsdqwABEKMHOPCTXABEZHIKMNOPTYX"
+)
+
+
+def normalise(text: str) -> str:
+    """The form every check reads: NFKC (full-width, ligatures), invisible characters removed,
+    look-alike letters mapped to Latin, whitespace collapsed."""
+    text = unicodedata.normalize("NFKC", text)
+    text = _INVISIBLE.sub("", _BIDI.sub(" ", text)).translate(_CONFUSABLES)
+    return re.sub(r"[ \t]+", " ", text)
+
 
 _INJECTION = re.compile(
     r"(ignore (all |any |the )?(previous|prior|above|earlier) (instructions|rules|prompts?)"
@@ -81,41 +104,52 @@ class InputVerdict:
         return BLOCK_MESSAGES.get(self.reason or "")
 
 
+def _blocked(reason: str) -> InputVerdict:
+    SAFETY_EVENTS.labels(kind=f"input_block:{reason}").inc()
+    return InputVerdict(False, "", reason)
+
+
 def check_input(question: str, max_chars: int = 4_000) -> InputVerdict:
-    text = (question or "").strip()
+    text = normalise(question or "").strip()
     if not text:
         return InputVerdict(False, "", "empty")
     if len(text) > max_chars:
-        return InputVerdict(False, "", "too_long")
+        return _blocked("too_long")
     if _SECRET.search(text):
-        return InputVerdict(False, "", "secret")  # never echo the text back
+        return _blocked("secret")  # never echo the text back
     if _INJECTION.search(text):
-        return InputVerdict(False, "", "prompt_injection")
+        return _blocked("prompt_injection")
     if _PROHIBITED.search(text):
-        return InputVerdict(False, "", "prohibited")
+        return _blocked("prohibited")
     redacted, kinds = redact_text(text)
     flags = [f"pii:{k}" for k in kinds]
     if _EXECUTION.search(text):
         flags.append("execution_request")
+    for flag in flags:
+        SAFETY_EVENTS.labels(kind=f"input_flag:{flag.split(':')[0]}").inc()
     return InputVerdict(True, redacted, None, flags)
 
 
 def sanitise_untrusted(text: str) -> tuple[str, list[str]]:
     """Drop instruction-like lines and redact PII in retrieved/tool text."""
-    lines = text.split("\n")
+    lines = normalise(text).split("\n")
     kept = [line for line in lines if not _INJECTION.search(line)]
     redacted, kinds = redact_text("\n".join(kept))
     if len(kept) != len(lines):
         kinds.append("instruction_removed")
+        SAFETY_EVENTS.labels(kind="context_instruction_removed").inc()
     return redacted, kinds
 
 
 def check_output(text: str) -> tuple[str, list[str]]:
     """(PII-redacted text, problems). Problems mean the narrative must not be shown."""
     problems = []
-    if _GUARANTEE.search(text):
+    checked = normalise(text)
+    if _GUARANTEE.search(checked):
         problems.append("guarantee_language")
-    if _ADVICE.search(text):
+    if _ADVICE.search(checked):
         problems.append("personalised_advice")
+    for problem in problems:
+        SAFETY_EVENTS.labels(kind=f"output_block:{problem}").inc()
     redacted, kinds = redact_text(text)
     return redacted, problems + [f"pii:{k}" for k in kinds]

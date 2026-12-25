@@ -41,7 +41,13 @@ class Caller:
 
 class ApprovalDecider(Protocol):
     async def decide(
-        self, approval_id: str, *, approve: bool, decided_by: str | None, note: str | None
+        self,
+        approval_id: str,
+        *,
+        approve: bool,
+        decided_by: str | None,
+        note: str | None,
+        role: str | None = None,
     ) -> dict[str, Any]: ...
 
 
@@ -118,6 +124,7 @@ class SupervisorRunner:
             approve=bool(decision.get("approve")),
             decided_by=decision.get("decidedBy"),
             note=decision.get("note"),
+            role=decision.get("role"),
         )
         outcome = {
             "status": result["status"],
@@ -144,6 +151,27 @@ class SupervisorRunner:
         await self._discard(thread_id)
         report: dict[str, Any] = state["report"]
         return report
+
+    async def close_paused(self, thread_id: str, status: str, *, tenant_id: str) -> None:
+        """End a paused run whose approval was cancelled or expired: resume it with that
+        outcome (the report records it), then purge its checkpoints (ADR-048, ADR-052)."""
+        if not await self._is_paused(thread_id):
+            await self._discard(thread_id)
+            return
+        started = time.monotonic()
+        outcome: dict[str, Any] = {
+            "status": status, "decidedBy": None, "decidedAt": None, "note": None,
+            "draftOrders": [],
+        }  # fmt: skip
+        try:
+            await self.control.supervise(
+                self.graph.ainvoke(Command(resume=outcome), self.config(thread_id)),
+                tenant_id=tenant_id, thread_id=thread_id, started=started,
+            )  # fmt: skip
+        finally:
+            await self.control.record_end(thread_id, status="cancelled", started=started,
+                                          usage={}, error=f"approval {status}")  # fmt: skip
+            await self._discard(thread_id)
 
     # ------------------------------------------------------------------ runs
     def _initial(

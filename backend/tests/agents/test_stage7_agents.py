@@ -37,9 +37,17 @@ class FakeApprovals:
         return self.items[aid]
 
     async def decide(
-        self, approval_id: str, *, approve: bool, decided_by: str | None, note: str | None
+        self,
+        approval_id: str,
+        *,
+        approve: bool,
+        decided_by: str | None,
+        note: str | None,
+        role: str | None = None,
     ) -> dict[str, Any]:
         item = self.items[approval_id]
+        if role is not None and role not in ("portfolio_manager", "compliance_officer"):
+            raise Forbidden("this approval requires a portfolio manager")
         if item["status"] != "pending":
             raise Conflict("already decided")
         if decided_by == item["requestedBy"]:

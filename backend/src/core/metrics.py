@@ -77,6 +77,9 @@ DECISION_FALLBACKS = Counter(
 )
 
 # ---------------------------------------------------------------- auth + policy
+SAFETY_EVENTS = Counter(
+    "auronexa_safety_events_total", "Guardrail decisions (blocks, flags, removals)", ["kind"]
+)
 AUTH_FAILURES = Counter("auronexa_auth_failures_total", "Authentication failures", ["reason"])
 POLICY_DECISIONS = Counter(
     "auronexa_policy_decisions_total", "Policy decisions (allow, deny, unavailable)", ["outcome"]

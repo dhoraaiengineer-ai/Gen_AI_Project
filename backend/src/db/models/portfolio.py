@@ -8,10 +8,12 @@ from decimal import Decimal
 from typing import Any
 
 from sqlalchemy import (
+    BigInteger,
     CheckConstraint,
     Date,
     DateTime,
     ForeignKey,
+    Identity,
     Index,
     Integer,
     Numeric,
@@ -25,7 +27,9 @@ from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column
 
 from src.core.domain import (
+    APPROVAL_ACTIONS,
     APPROVAL_STATUSES,
+    APPROVER_ROLES,
     CURRENCIES,
     LIMIT_SEVERITIES,
     LIMIT_TYPES,
@@ -140,6 +144,7 @@ class Approval(TenantScoped, TimestampMixin, Base):
             name="decision_consistency",
         ),
         Index("ix_approvals_status_expires", "status", "expires_at"),
+        CheckConstraint(in_list("required_role", APPROVER_ROLES), name="required_role"),
     )
 
     id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=uuid.uuid4)
@@ -160,6 +165,11 @@ class Approval(TenantScoped, TimestampMixin, Base):
     expires_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), nullable=False, server_default=text("now() + interval '24 hours'")
     )
+    required_role: Mapped[str] = mapped_column(
+        String(30), nullable=False, server_default="portfolio_manager"
+    )
+    escalated_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    escalated_by: Mapped[uuid.UUID | None] = mapped_column(Uuid)
 
 
 class Order(TenantScoped, TimestampMixin, Base):
@@ -191,3 +201,25 @@ class Order(TenantScoped, TimestampMixin, Base):
     rationale: Mapped[str | None] = mapped_column(Text)
     request_id: Mapped[str | None] = mapped_column(String(64))
     created_by: Mapped[uuid.UUID | None] = mapped_column(Uuid)
+
+
+class ApprovalEvent(TenantScoped, Base):
+    """Append-only oversight record of every approval action (ADR-052)."""
+
+    __tablename__ = "approval_events"
+    __table_args__ = (
+        CheckConstraint(in_list("action", APPROVAL_ACTIONS), name="action"),
+        Index("ix_approval_events_approval_id", "approval_id", "id"),
+    )
+
+    id: Mapped[int] = mapped_column(BigInteger, Identity(always=True), primary_key=True)
+    approval_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("approvals.id", ondelete="CASCADE"), nullable=False
+    )
+    action: Mapped[str] = mapped_column(String(12), nullable=False)
+    actor: Mapped[uuid.UUID | None] = mapped_column(Uuid)
+    actor_role: Mapped[str | None] = mapped_column(String(30))
+    note: Mapped[str | None] = mapped_column(String(500))
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=text("now()"), nullable=False
+    )

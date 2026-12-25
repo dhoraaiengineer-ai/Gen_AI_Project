@@ -171,16 +171,21 @@ TENANTS = (
     (DEMO_TENANT_ID, "northwind", "Northwind Asset Management", "demo"),
     (SECOND_TENANT_ID, "contoso", "Contoso Capital", "standard"),
 )
-# LLM Gateway policy per demo tenant (ADR-049): model allowlist and daily budgets.
+# Demo tenant policy: model allowlist and budgets (ADR-049), approval escalation (ADR-052),
+# conversation retention (ADR-050).
 TENANT_LLM_POLICIES = {
     DEMO_TENANT_ID: (
         ["euri:gpt-4.1-mini", "gemini:gemini-3.8-flash", "groq:openai/gpt-oss-120b",
          "groq:qwen/qwen3.8-27b", "groq:openai/gpt-oss-20b"],
-        {"llm_daily_tokens": 500_000, "llm_daily_cost_usd": 5, "llm_requests_per_minute": 120},
+        {"llm_daily_tokens": 500_000, "llm_daily_cost_usd": 5, "llm_requests_per_minute": 120,
+         "approval_escalation_value": 1_000_000},
+        {"conversation_days": 90},
     ),
     SECOND_TENANT_ID: (
         ["euri:gpt-4.1-mini"],
-        {"llm_daily_tokens": 200_000, "llm_daily_cost_usd": 2, "llm_requests_per_minute": 60},
+        {"llm_daily_tokens": 200_000, "llm_daily_cost_usd": 2, "llm_requests_per_minute": 60,
+         "approval_escalation_value": 500_000},
+        {"conversation_days": 30},
     ),
 }  # fmt: skip
 TENANT_TABLES = (
@@ -507,11 +512,11 @@ def load(conn: psycopg.Connection[Any], ds: SeedDataset) -> dict[str, int]:
                 "SET slug = EXCLUDED.slug, name = EXCLUDED.name, plan = EXCLUDED.plan",
                 (tenant_id, slug, name, plan),
             )
-            models, limits = TENANT_LLM_POLICIES[tenant_id]
+            models, limits, retention = TENANT_LLM_POLICIES[tenant_id]
             conn.execute(  # an operator's later changes are kept (DO NOTHING)
-                "INSERT INTO tenant_settings (tenant_id, model_policy, limits) VALUES (%s, %s, %s) "
-                "ON CONFLICT (tenant_id) DO NOTHING",
-                (tenant_id, Jsonb({"allowed_models": models}), Jsonb(limits)),
+                "INSERT INTO tenant_settings (tenant_id, model_policy, limits, retention) "
+                "VALUES (%s, %s, %s, %s) ON CONFLICT (tenant_id) DO NOTHING",
+                (tenant_id, Jsonb({"allowed_models": models}), Jsonb(limits), Jsonb(retention)),
             )
         conn.execute("TRUNCATE " + ", ".join(reversed(SEEDED_TABLES)) + " RESTART IDENTITY CASCADE")
         for name in SEEDED_TABLES:

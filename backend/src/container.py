@@ -29,6 +29,7 @@ from src.core.errors import ProviderUnavailable
 from src.core.kv import FallbackKV, MemoryKV
 from src.core.ports import KeyValueStore, NewsProvider
 from src.core.rate_limit import Limit, RateLimiter
+from src.core.tenancy import tenant_scope
 from src.core.tokens import trim_to_tokens
 from src.data.ingestion.synthetic_news import SyntheticNewsProvider
 from src.data.processing.analytics import PortfolioAnalytics
@@ -443,9 +444,29 @@ class Container:
                         logger.info("expired conversations purged", extra={"count": removed})
                 except Exception:
                     logger.exception("conversation retention purge failed")
+                try:
+                    await self.expire_approvals()
+                except Exception:
+                    logger.exception("approval expiry sweep failed")
                 await asyncio.sleep(interval)
 
         self._retention_task = asyncio.get_running_loop().create_task(loop(), name="retention")
+
+    async def expire_approvals(self) -> int:
+        """Expire overdue approvals in every tenant and close their paused runs (ADR-052)."""
+        due = await self.approvals.expire_due()
+        if not due:
+            return 0
+        runner = await self.supervisor()
+        for approval_id, tenant, thread in due:
+            with tenant_scope(tenant):
+                try:
+                    await runner.close_paused(thread, "expired", tenant_id=tenant)
+                except Exception:
+                    logger.exception("expired approval's run not closed",
+                                     extra={"approval_id": approval_id})  # fmt: skip
+        logger.info("approvals expired", extra={"count": len(due)})
+        return len(due)
 
     def start_ingestion_worker(self) -> None:
         """Background worker in this process (ADR-046); no-op without a database or storage."""

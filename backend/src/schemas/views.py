@@ -36,6 +36,10 @@ class ApprovalDecisionRequest(CamelModel):
     note: str | None = Field(default=None, max_length=2000)
 
 
+class ApprovalNoteRequest(CamelModel):
+    note: str | None = Field(default=None, max_length=2000)
+
+
 class RagQueryRequest(CamelModel):
     question: str = Field(min_length=3, max_length=1000)
     k: int = Field(default=5, ge=1, le=10)

@@ -41,7 +41,17 @@ TRADE_SIDES = ("BUY", "SELL")
 LIMIT_TYPES = ("single_name", "sector", "var_95_1d", "max_drawdown", "liquidity", "restricted")
 LIMIT_SEVERITIES = ("warning", "hard")
 ORDER_STATUSES = ("draft", "approved", "rejected", "cancelled")
-APPROVAL_STATUSES = ("pending", "approved", "rejected", "expired")
+APPROVAL_STATUSES = ("pending", "approved", "rejected", "expired", "cancelled")
+APPROVER_ROLES = ("portfolio_manager", "compliance_officer")
+APPROVAL_ACTIONS = (
+    "requested",
+    "escalated",
+    "approved",
+    "rejected",
+    "cancelled",
+    "expired",
+    "refused",
+)
 ACCOUNT_TYPES = ("checking", "savings", "card", "brokerage")
 ACCOUNT_STATUSES = ("active", "frozen", "closed")
 KYC_RISK = ("low", "medium", "high")
