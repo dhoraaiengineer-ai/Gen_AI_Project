@@ -23,6 +23,7 @@ from mcp.shared._httpx_utils import create_mcp_http_client
 
 from mcp import Client
 from src.core.metrics import MCP_CALLS, MCP_LATENCY
+from src.security.delegation import CTX_META_KEY, ContextSigner
 from src.tools.base import SERVERS, ServerName, ToolContext, ToolResult
 from src.tools.registry import ToolRegistry
 
@@ -46,6 +47,8 @@ class McpGateway:
         *,
         timeout_seconds: float = 30.0,
         service_token: str | None = None,
+        signer: ContextSigner | None = None,
+        max_reply_bytes: int = 512 * 1024,
     ) -> None:
         """``servers`` maps a server name to an in-process ``MCPServer`` or an HTTP URL; HTTP
         requests carry ``service_token`` as a bearer token (ADR-036).
@@ -58,6 +61,7 @@ class McpGateway:
         self._targets = servers
         self._headers = {"Authorization": f"Bearer {service_token}"} if service_token else {}
         self._timeout = timeout_seconds
+        self._signer, self._max_reply_bytes = signer, max_reply_bytes  # ADR-051
         self._clients: dict[str, Client] = {}
         self._urls: dict[str, str] = {}
         self._http: Any = None
@@ -157,13 +161,24 @@ class McpGateway:
         started = time.perf_counter()
         if server is None:
             return ToolResult.failure(tool, "not_found", f"no MCP server exposes {tool!r}")
+        if server in self._urls:  # over HTTP the identity travels signed (ADR-051)
+            if self._signer is None:
+                return ToolResult.failure(tool, "unauthorized", "no context signing key")
+            meta: dict[str, Any] = {CTX_META_KEY: self._signer.sign(ctx, f"mcp:{server}")}
+        else:
+            meta = dict(ctx.to_meta())
         try:
             async with self._session(server) as client:
                 reply = await client.call_tool(
-                    tool, args, read_timeout_seconds=self._timeout, meta=cast(Any, ctx.to_meta())
+                    tool, args, read_timeout_seconds=self._timeout, meta=cast(Any, meta)
                 )
+            # The server's reply is untrusted input: bounded size, then a strict schema.
             text = "".join(getattr(c, "text", "") for c in reply.content)
+            if len(text.encode()) > self._max_reply_bytes:
+                raise ValueError(f"reply larger than {self._max_reply_bytes} bytes")
             payload = reply.structured_content or json.loads(text)
+            if not isinstance(payload, dict) or payload.get("tool") not in (None, tool):
+                raise ValueError("reply is not a result for this tool")
             result = ToolResult.model_validate(payload)
             status = "ok" if result.ok else "tool_error"
         except Exception as exc:

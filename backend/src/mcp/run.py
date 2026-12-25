@@ -32,6 +32,7 @@ from src.core.logging import configure_logging
 from src.core.tracing import configure_tracing
 from src.mcp.client import PORTS
 from src.secrets.runtime import open_vault_session
+from src.security.delegation import ContextVerifier, KvReplayGuard
 from src.tools.base import SERVERS, ServerName
 
 logger = logging.getLogger(__name__)
@@ -63,10 +64,12 @@ async def _metrics(_: Request) -> Response:
     return Response(generate_latest(), media_type=CONTENT_TYPE_LATEST)
 
 
-def build_app(name: ServerName, registry: Any, token: str, host: str) -> ASGIApp:
+def build_app(
+    name: ServerName, registry: Any, token: str, host: str, verifier: ContextVerifier
+) -> ASGIApp:
     from src.mcp.server_factory import build_mcp_server  # noqa: PLC0415
 
-    app: Starlette = build_mcp_server(name, registry).streamable_http_app(
+    app: Starlette = build_mcp_server(name, registry, verifier).streamable_http_app(
         stateless_http=True, json_response=True, host=host
     )
     app.router.routes.extend([Route("/health", _health), Route("/metrics", _metrics)])
@@ -79,11 +82,13 @@ async def serve(names: list[ServerName], settings: Settings, host: str) -> None:
     vault = None
     if settings.secrets_backend == "vault":  # fail closed: no Vault, no start (ADR-045)
         settings, vault = await open_vault_session(settings)
-    token = settings.mcp_service_token
-    if token is None:
+    token, signing = settings.mcp_service_token, settings.mcp_context_signing_key
+    if token is None or signing is None:
         if vault is not None:
             await vault.aclose()
-        raise SystemExit("MCP_SERVICE_TOKEN is required to serve MCP over HTTP")
+        raise SystemExit(
+            "MCP_SERVICE_TOKEN and MCP_CONTEXT_SIGNING_KEY are required to serve MCP over HTTP"
+        )
     configure_tracing(settings.otel_exporter_otlp_endpoint, f"auronexa-mcp-{'-'.join(names)}")
     container = Container.build(settings, db_credentials=vault.credentials if vault else None)
     container.serves_tools = True  # warm models even though MCP_TRANSPORT=http is set
@@ -96,7 +101,17 @@ async def serve(names: list[ServerName], settings: Settings, host: str) -> None:
         servers = [
             uvicorn.Server(
                 uvicorn.Config(
-                    build_app(n, container.tools, token.get_secret_value(), host),
+                    build_app(
+                        n,
+                        container.tools,
+                        token.get_secret_value(),
+                        host,
+                        ContextVerifier(
+                            signing.get_secret_value().encode(),
+                            f"mcp:{n}",
+                            KvReplayGuard(container.kv),
+                        ),
+                    ),
                     host=host,
                     port=PORTS[n],
                     log_config=None,

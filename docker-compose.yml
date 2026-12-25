@@ -50,6 +50,7 @@ x-backend-env: &backend-env
   MCP_TRANSPORT: http
   MCP_URL_TEMPLATE: http://mcp-{server}:{port}/mcp
   MCP_SERVICE_TOKEN: ${MCP_SERVICE_TOKEN:-}  # the MCP servers refuse to start without it
+  MCP_CONTEXT_SIGNING_KEY: ${MCP_CONTEXT_SIGNING_KEY:-}  # signed caller context (ADR-051)
   MLFLOW_URL: sqlite:///mlruns/mlflow.db
   OTEL_EXPORTER_OTLP_ENDPOINT: ${COMPOSE_OTEL_ENDPOINT:-}
 

@@ -1,4 +1,7 @@
-"""MCP over streamable HTTP (ADR-036): a real uvicorn server on a free localhost port."""
+"""MCP over streamable HTTP (ADR-036, ADR-051): a real uvicorn server on a free localhost port.
+
+The caller's identity travels only as a signed, audience-bound, single-use delegation token.
+"""
 
 from __future__ import annotations
 
@@ -10,14 +13,18 @@ import pytest
 import uvicorn
 
 from src.core.domain import Role
+from src.core.kv import MemoryKV
 from src.core.tenancy import current_tenant
 from src.mcp.client import McpGateway, http_servers
 from src.mcp.run import build_app
+from src.security.delegation import ContextSigner, ContextVerifier, KvReplayGuard
 from src.tools.base import InMemoryRecorder, ToolCallRecord, ToolContext
 from src.tools.registry import ToolRegistry
 from tests.mcp.test_mcp_gateway import TENANT, make_registry
 
 TOKEN = "test-service-token"
+KEY = b"k" * 32
+SIGNER = ContextSigner(KEY)
 
 
 @asynccontextmanager
@@ -25,7 +32,13 @@ async def serve_risk(reg: ToolRegistry) -> AsyncIterator[str]:
     """The risk MCP server on a free localhost port; yields its /mcp URL."""
     server = uvicorn.Server(
         uvicorn.Config(
-            build_app("risk", reg, TOKEN, "127.0.0.1"),
+            build_app(
+                "risk",
+                reg,
+                TOKEN,
+                "127.0.0.1",
+                ContextVerifier(KEY, "mcp:risk", KvReplayGuard(MemoryKV())),
+            ),
             host="127.0.0.1",
             port=0,
             log_config=None,
@@ -58,7 +71,7 @@ def _ctx() -> ToolContext:
 
 async def test_http_round_trip_carries_context(risk_url: str) -> None:
     reg, _ = make_registry()
-    async with McpGateway(reg, {"risk": risk_url}, service_token=TOKEN) as gateway:
+    async with McpGateway(reg, {"risk": risk_url}, service_token=TOKEN, signer=SIGNER) as gateway:
         assert await gateway.list_tools("risk") == ["calculate_var"]
         result = await gateway.call("calculate_var", {"portfolio_id": "PF-A"}, _ctx())
     assert result.ok, result.error
@@ -69,7 +82,7 @@ async def test_http_round_trip_carries_context(risk_url: str) -> None:
 
 async def test_http_rejects_wrong_service_token(risk_url: str) -> None:
     reg, _ = make_registry()
-    async with McpGateway(reg, {"risk": risk_url}, service_token="wrong") as gateway:
+    async with McpGateway(reg, {"risk": risk_url}, service_token="wrong", signer=SIGNER) as gateway:
         result = await gateway.call("calculate_var", {"portfolio_id": "PF-A"}, _ctx())
     assert not result.ok and result.error is not None
     assert result.error.code == "mcp_transport_error" and result.error.retryable
@@ -78,7 +91,7 @@ async def test_http_rejects_wrong_service_token(risk_url: str) -> None:
 async def test_http_parallel_calls_from_separate_tasks(risk_url: str) -> None:
     """Agents call tools from parallel tasks; the gateway is started in yet another task."""
     reg, _ = make_registry()
-    gateway = McpGateway(reg, {"risk": risk_url}, service_token=TOKEN)
+    gateway = McpGateway(reg, {"risk": risk_url}, service_token=TOKEN, signer=SIGNER)
     await asyncio.create_task(gateway.start())
     results = await asyncio.gather(
         *(
@@ -96,7 +109,7 @@ async def test_http_parallel_calls_from_separate_tasks(risk_url: str) -> None:
 async def test_http_registry_still_denies_role(risk_url: str) -> None:
     reg, _ = make_registry()
     viewer = ToolContext(role=Role.VIEWER, tenant_id=TENANT, agent="risk")
-    async with McpGateway(reg, {"risk": risk_url}, service_token=TOKEN) as gateway:
+    async with McpGateway(reg, {"risk": risk_url}, service_token=TOKEN, signer=SIGNER) as gateway:
         result = await gateway.call("calculate_var", {"portfolio_id": "PF-A"}, viewer)
     assert not result.ok and result.error is not None
     assert result.error.code in {"forbidden", "permission_denied", "unauthorized"}
@@ -123,7 +136,24 @@ async def test_standalone_server_records_calls_under_the_callers_tenant() -> Non
     reg.recorder = TenantCapturingRecorder()
     async with (
         serve_risk(reg) as url,
-        McpGateway(reg, {"risk": url}, service_token=TOKEN) as gateway,
+        McpGateway(reg, {"risk": url}, service_token=TOKEN, signer=SIGNER) as gateway,
     ):
         assert (await gateway.call("calculate_var", {"portfolio_id": "PF-A"}, _ctx())).ok
     assert seen == [TENANT]
+
+
+async def test_http_without_a_signer_refuses_locally(risk_url: str) -> None:
+    """Fail closed: the gateway never sends an unsigned identity over HTTP."""
+    reg, _ = make_registry()
+    async with McpGateway(reg, {"risk": risk_url}, service_token=TOKEN) as gateway:
+        result = await gateway.call("calculate_var", {"portfolio_id": "PF-A"}, _ctx())
+    assert not result.ok and result.error is not None and result.error.code == "unauthorized"
+
+
+async def test_http_service_token_alone_cannot_claim_a_tenant(risk_url: str) -> None:
+    """Holding the service token but signing with another key: refused by the server."""
+    reg, _ = make_registry()
+    forger = ContextSigner(b"x" * 32)
+    async with McpGateway(reg, {"risk": risk_url}, service_token=TOKEN, signer=forger) as gw:
+        result = await gw.call("calculate_var", {"portfolio_id": "PF-A"}, _ctx())
+    assert not result.ok and result.error is not None and result.error.code == "unauthorized"

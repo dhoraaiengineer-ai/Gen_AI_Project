@@ -88,6 +88,7 @@ from src.rag.service import AnswerCache, KnowledgeService
 from src.rag.types import Reranker
 from src.security.audit import AuditService
 from src.security.auth import JwtVerifier, TenantResolver
+from src.security.delegation import ContextSigner
 from src.security.rbac import load_policy_data
 from src.tools.base import NullRecorder, ToolCallRecorder, ToolContext
 from src.tools.catalog import build_registry
@@ -496,10 +497,12 @@ class Container:
                 token = s.mcp_service_token
                 if token is None:
                     raise RuntimeError("MCP_TRANSPORT=http requires MCP_SERVICE_TOKEN")
+                signing = s.mcp_context_signing_key
                 gateway = McpGateway(
                     self.tools,
                     http_servers(s.mcp_url_template),
                     service_token=token.get_secret_value(),
+                    signer=ContextSigner(signing.get_secret_value().encode()) if signing else None,
                 )
             else:
                 gateway = McpGateway(self.tools, in_process_servers(self.tools))
@@ -587,7 +590,12 @@ class Container:
             build_agents(deps, approval_threshold=s.approval_value_threshold), InProcessTransport()
         )
         a2a = A2AClient(transport, self.a2a_recorder)
-        self._a2a_server = A2AServer(transport, self.a2a_recorder)
+        directory = self.agent_directory if self.db is not None else None
+        self._a2a_server = A2AServer(
+            transport,
+            self.a2a_recorder,
+            availability=directory.availability if directory is not None else None,
+        )
 
         router = await self.router()
 

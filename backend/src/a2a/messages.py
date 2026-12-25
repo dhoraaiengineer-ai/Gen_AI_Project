@@ -20,10 +20,10 @@ class A2AContext(BaseModel):
     """Who the work is for. Travels with every envelope; never trusted from outside the process
     without JWT verification (HTTP transport)."""
 
-    model_config = ConfigDict(frozen=True)
+    model_config = ConfigDict(frozen=True, extra="forbid")
 
-    request_id: str
-    trace_id: str
+    request_id: str = Field(max_length=64)
+    trace_id: str = Field(max_length=64)
     tenant_id: str
     role: str
     user_id: str | None = None
@@ -37,7 +37,7 @@ class A2AErrorBody(BaseModel):
 
 
 class A2AEnvelope(BaseModel):
-    model_config = ConfigDict(frozen=True)
+    model_config = ConfigDict(frozen=True, extra="forbid")  # strict wire schema (ADR-051)
 
     message_id: str = Field(default_factory=new_message_id)
     type: MessageType = "request"

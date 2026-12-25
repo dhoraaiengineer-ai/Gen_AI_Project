@@ -163,6 +163,8 @@ class Settings(BaseSettings):
     run_max_steps: int = Field(default=60, ge=10, le=500)  # LangGraph recursion limit
     run_cancel_poll_seconds: float = Field(default=1.0, gt=0, le=10)
     retention_purge_seconds: float = Field(default=3_600, ge=60, le=86_400)  # ADR-050
+    # HMAC key signing the caller's context for MCP servers over HTTP (ADR-051); Vault.
+    mcp_context_signing_key: SecretStr | None = None
 
     # --- Supabase
     supabase_url: str | None = None
@@ -317,6 +319,7 @@ class Settings(BaseSettings):
         "vault_dev_root_token",
         "supabase_service_role_key",
         "checkpoint_encryption_key",
+        "mcp_context_signing_key",
         mode="before",
     )
     @classmethod

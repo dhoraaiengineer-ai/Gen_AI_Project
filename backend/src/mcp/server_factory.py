@@ -5,8 +5,9 @@ clients see the real JSON schema. Calls are delegated to ``ToolRegistry.execute`
 ``ToolContext`` read from the request ``_meta`` — authorization, tenancy, validation, timeouts,
 metrics and audit are identical to in-process calls.
 
-Trust: on the in-memory transport ``_meta`` comes from our own process. Over streamable HTTP the
-server must derive tenant/role from the verified JWT instead (wired with the API auth, Stage 3B).
+Trust (ADR-051): on the in-memory transport ``_meta`` comes from our own process. Over
+streamable HTTP the server takes the context only from a signed, audience-bound, single-use
+delegation token (``src/security/delegation.py``); without a valid one the call is refused.
 """
 
 from __future__ import annotations
@@ -19,8 +20,10 @@ from typing import Annotated, Any
 from mcp.server.mcpserver import Context, MCPServer
 from pydantic import Field
 
+from src.core.errors import Unauthorized
 from src.core.tenancy import tenant_scope
-from src.tools.base import ServerName, ToolContext, ToolSpec
+from src.security.delegation import CTX_META_KEY, ContextVerifier
+from src.tools.base import ServerName, ToolContext, ToolResult, ToolSpec
 from src.tools.registry import ToolRegistry
 
 logger = logging.getLogger(__name__)
@@ -35,9 +38,21 @@ INSTRUCTIONS = {
 }
 
 
-def _make_tool_fn(spec: ToolSpec, registry: ToolRegistry, server: str) -> Any:
+def _make_tool_fn(
+    spec: ToolSpec, registry: ToolRegistry, server: str, verifier: ContextVerifier | None
+) -> Any:
     async def tool_fn(ctx: Context, **kwargs: Any) -> dict[str, Any]:
-        tool_ctx = ToolContext.from_meta(dict(ctx.request_context.meta or {}))
+        meta = dict(ctx.request_context.meta or {})
+        if verifier is None:  # in-process transport: our own process wrote the context
+            tool_ctx = ToolContext.from_meta(meta)
+        else:
+            try:
+                tool_ctx = await verifier.verify(meta.get(CTX_META_KEY))
+            except Unauthorized as exc:
+                logger.warning("mcp call refused", extra={"tool": spec.name, "reason": exc.message})
+                return ToolResult.failure(spec.name, "unauthorized", exc.message).model_dump(
+                    mode="json"
+                )
         # Standalone servers have no request-level tenant scope (the API sets it from the JWT);
         # without it the call's mcp_tool_calls / audit rows would not be attributed or written.
         scope = tenant_scope(str(tool_ctx.tenant_id)) if tool_ctx.tenant_id else nullcontext()
@@ -67,12 +82,16 @@ def _make_tool_fn(spec: ToolSpec, registry: ToolRegistry, server: str) -> Any:
     return tool_fn
 
 
-def build_mcp_server(name: ServerName, registry: ToolRegistry) -> MCPServer:
+def build_mcp_server(
+    name: ServerName, registry: ToolRegistry, verifier: ContextVerifier | None = None
+) -> MCPServer:
     server = MCPServer(f"auronexa-{name}", instructions=INSTRUCTIONS[name])
     specs = registry.specs(name)
     for spec in specs:
         server.add_tool(
-            _make_tool_fn(spec, registry, name), name=spec.name, description=spec.description
+            _make_tool_fn(spec, registry, name, verifier),
+            name=spec.name,
+            description=spec.description,
         )
     logger.info("mcp server built", extra={"server": name, "tools": len(specs)})
     return server
