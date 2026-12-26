@@ -42,6 +42,7 @@ from src.core.metrics import (
     LLM_LATENCY,
     LLM_REQUESTS,
     LLM_TOKENS,
+    MODEL_REFUSALS,
 )
 from src.core.retry import retry_async, retry_sync
 from src.core.tokens import current_meter
@@ -443,6 +444,7 @@ class LlmFactory:
                 allowed.append(spec)
             else:
                 denied[spec.key] = reason
+                MODEL_REFUSALS.labels(purpose=purpose).inc()
         if denied:
             logger.warning("models refused by the registry", extra={"models": denied})
         if not allowed:

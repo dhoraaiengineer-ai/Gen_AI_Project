@@ -77,6 +77,17 @@ DECISION_FALLBACKS = Counter(
 )
 
 # ---------------------------------------------------------------- auth + policy
+RUN_OUTCOMES = Counter(
+    "auronexa_workflow_runs_total", "Supervisor run outcomes (ADR-048)", ["status"]
+)
+GATEWAY_REFUSALS = Counter(
+    "auronexa_llm_gateway_refusals_total",
+    "LLM calls refused by tenant policy (ADR-049)",
+    ["reason"],
+)
+MODEL_REFUSALS = Counter(
+    "auronexa_model_refusals_total", "Models refused by the registry (ADR-047)", ["purpose"]
+)
 SAFETY_EVENTS = Counter(
     "auronexa_safety_events_total", "Guardrail decisions (blocks, flags, removals)", ["kind"]
 )

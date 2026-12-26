@@ -12,7 +12,15 @@ from src.db.models.agents import (
     NotificationRead,
     WorkflowRun,
 )
-from src.db.models.governance import EvaluationRun, LlmUsage, ModelHistory, ModelRecord
+from src.db.models.governance import (
+    AiRisk,
+    EvaluationRun,
+    Incident,
+    IncidentAction,
+    LlmUsage,
+    ModelHistory,
+    ModelRecord,
+)
 from src.db.models.knowledge import (
     Document,
     DocumentChunk,
@@ -42,6 +50,7 @@ __all__ = [
     "AgentEvent",
     "AgentRecord",
     "AgentRun",
+    "AiRisk",
     "AppUser",
     "Approval",
     "ApprovalEvent",
@@ -56,6 +65,8 @@ __all__ = [
     "FinancialStatement",
     "FraudPrediction",
     "Holding",
+    "Incident",
+    "IncidentAction",
     "IngestionJob",
     "Instrument",
     "KbState",

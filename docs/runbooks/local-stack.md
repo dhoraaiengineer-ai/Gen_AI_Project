@@ -160,6 +160,19 @@ it, runs cannot pause for approval. After adding or rotating the key, run
 `scripts.vault_bootstrap`. Rotating the key makes paused runs unreadable, so decide pending
 approvals first.
 
+## Incidents, risks and audit integrity (ADR-053)
+
+```powershell
+cd backend
+uv run python -m scripts.incident open --severity sev2 --title "…" --summary "…"
+uv run python -m scripts.incident contain <id> --suspend-model <provider:model> --stop-runs --note "…"
+uv run python -m scripts.incident restore <id> --resume-runs --note "…"
+uv run python -m scripts.incident resolve <id> --note "…"
+uv run python -m scripts.incident close <id> --review "root cause, impact, follow-ups"
+uv run python -m scripts.api_call compliance GET /api/v1/governance/audit-integrity
+uv run python -m scripts.api_call compliance GET /api/v1/governance/risks
+```
+
 The backend's readiness (`GET /health/ready`) requires OPA and Vault (and Keycloak once
 `KEYCLOAK_ISSUER_URL` is set): if one is down it answers 503 — fail closed.
 

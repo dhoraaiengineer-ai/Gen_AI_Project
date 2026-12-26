@@ -79,3 +79,32 @@ groups:
         labels: {severity: warning}
         annotations:
           summary: "Execution records dropped (audit trail incomplete)"
+
+  - name: auronexa-governance
+    rules:
+      - alert: AuronexaSafetyBlocksSpike
+        expr: sum(rate(auronexa_safety_events_total{kind=~"input_block:.*|output_block:.*"}[10m])) * 600 > 20
+        for: 5m
+        labels: {severity: warning}
+        annotations:
+          summary: "More than 20 guardrail blocks in 10 minutes: possible probing or abuse (ADR-052)"
+      - alert: AuronexaTenantBudgetExhausted
+        expr: sum by (reason) (increase(auronexa_llm_gateway_refusals_total{reason=~"daily_.*"}[15m])) > 0
+        labels: {severity: info}
+        annotations:
+          summary: "A tenant reached its daily LLM {{ $labels.reason }} budget (ADR-049)"
+      - alert: AuronexaModelsRefused
+        expr: sum by (purpose) (increase(auronexa_model_refusals_total[15m])) > 10
+        for: 5m
+        labels: {severity: warning}
+        annotations:
+          summary: "Models refused by the registry for {{ $labels.purpose }}: suspended or unapproved (ADR-047)"
+      - alert: AuronexaRunsFailing
+        expr: |
+          sum(rate(auronexa_workflow_runs_total{status=~"failed|timed_out"}[15m]))
+            / clamp_min(sum(rate(auronexa_workflow_runs_total[15m])), 1e-9) > 0.2
+        for: 10m
+        labels: {severity: warning}
+        annotations:
+          summary: "More than 20% of supervisor runs fail or time out (ADR-048)"
+

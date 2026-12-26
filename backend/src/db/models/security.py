@@ -7,10 +7,12 @@ from datetime import datetime
 from typing import Any
 
 from sqlalchemy import (
+    CHAR,
     BigInteger,
     Boolean,
     CheckConstraint,
     DateTime,
+    FetchedValue,
     ForeignKey,
     Index,
     String,
@@ -75,6 +77,7 @@ class AuditLog(TenantScoped, CreatedMixin, Base):
     __table_args__ = (
         Index("ix_audit_logs_request", "request_id"),
         Index("ix_audit_logs_user_created", "user_id", "created_at"),
+        Index("ix_audit_logs_tenant_id_id", "tenant_id", "id"),
     )
 
     id: Mapped[int] = mapped_column(BigInteger, primary_key=True)
@@ -87,3 +90,6 @@ class AuditLog(TenantScoped, CreatedMixin, Base):
     decision: Mapped[str] = mapped_column(String(20), nullable=False, default="allow")
     reason: Mapped[str | None] = mapped_column(String(500))
     details: Mapped[dict[str, Any]] = mapped_column(JSONB, nullable=False, default=dict)
+    # Set by the database's chain trigger (ADR-053); never by the application.
+    prev_hash: Mapped[str] = mapped_column(CHAR(64), nullable=False, server_default=FetchedValue())
+    row_hash: Mapped[str] = mapped_column(CHAR(64), nullable=False, server_default=FetchedValue())

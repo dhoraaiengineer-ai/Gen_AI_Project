@@ -2,7 +2,8 @@
 
 from __future__ import annotations
 
-from typing import Any
+from datetime import date
+from typing import Any, Literal
 
 from pydantic import Field
 
@@ -34,6 +35,37 @@ class AnalyzeRequest(CamelModel):
 class ApprovalDecisionRequest(CamelModel):
     approve: bool
     note: str | None = Field(default=None, max_length=2000)
+
+
+class RiskRequest(CamelModel):
+    title: str = Field(min_length=3, max_length=160)
+    description: str = Field(min_length=3, max_length=2000)
+    affected_system: str = Field(min_length=2, max_length=120)
+    owner: str = Field(min_length=2, max_length=160)
+    likelihood: int = Field(ge=1, le=5)
+    impact: int = Field(ge=1, le=5)
+    treatment: Literal["mitigate", "accept", "transfer", "avoid"]
+    status: Literal["open", "mitigating", "accepted", "closed"] = "open"
+    controls: str | None = Field(default=None, max_length=2000)
+    review_date: date
+
+
+class IncidentRequest(CamelModel):
+    severity: Literal["sev1", "sev2", "sev3", "sev4"]
+    title: str = Field(min_length=3, max_length=160)
+    summary: str = Field(min_length=3, max_length=2000)
+    risk_id: str | None = Field(default=None, pattern=r"^[0-9a-fA-F\-]{36}$")
+
+
+class IncidentStatusRequest(CamelModel):
+    status: Literal["contained", "resolved", "closed"]
+    review: str | None = Field(default=None, max_length=4000)
+
+
+class IncidentActionRequest(CamelModel):
+    action: str = Field(pattern=r"^[a-z][a-z0-9_.-]{2,39}$")
+    target: str | None = Field(default=None, max_length=200)
+    note: str | None = Field(default=None, max_length=1000)
 
 
 class ApprovalNoteRequest(CamelModel):

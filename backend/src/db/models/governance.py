@@ -3,24 +3,28 @@
 from __future__ import annotations
 
 import uuid
-from datetime import datetime
+from datetime import date, datetime
 from decimal import Decimal
 from typing import Any
 
 from sqlalchemy import (
     BigInteger,
     CheckConstraint,
+    Computed,
+    Date,
     DateTime,
     ForeignKey,
     Identity,
     Index,
     Integer,
     Numeric,
+    SmallInteger,
     String,
     Text,
     UniqueConstraint,
     Uuid,
     func,
+    text,
 )
 from sqlalchemy.dialects.postgresql import ARRAY, JSONB
 from sqlalchemy.orm import Mapped, mapped_column
@@ -154,6 +158,111 @@ class LlmUsage(TenantScoped, Base):
     cost_usd: Mapped[Decimal] = mapped_column(Numeric(12, 6), nullable=False, server_default="0")
     latency_ms: Mapped[int | None] = mapped_column(Integer)
     status: Mapped[str] = mapped_column(String(20), nullable=False)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), nullable=False
+    )
+
+
+RISK_TREATMENTS = ("mitigate", "accept", "transfer", "avoid")
+RISK_STATUSES = ("open", "mitigating", "accepted", "closed")
+INCIDENT_SEVERITIES = ("sev1", "sev2", "sev3", "sev4")
+INCIDENT_STATUSES = ("open", "contained", "resolved", "closed")
+
+
+class AiRisk(Base):
+    """AI risk register entry (ADR-053). Platform risks have no tenant."""
+
+    __tablename__ = "ai_risks"
+    __table_args__ = (
+        CheckConstraint("likelihood BETWEEN 1 AND 5", name="likelihood"),
+        CheckConstraint("impact BETWEEN 1 AND 5", name="impact"),
+        CheckConstraint(in_list("treatment", RISK_TREATMENTS), name="treatment"),
+        CheckConstraint(in_list("status", RISK_STATUSES), name="status"),
+        CheckConstraint("key ~ '^[A-Z][A-Z0-9-]{2,39}$'", name="key"),
+        Index("uq_ai_risks_platform_key", "key", unique=True,
+              postgresql_where=text("tenant_id IS NULL")),
+        Index("uq_ai_risks_tenant_key", "tenant_id", "key", unique=True,
+              postgresql_where=text("tenant_id IS NOT NULL")),
+    )  # fmt: skip
+
+    id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=uuid.uuid4)
+    tenant_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("tenants.id", ondelete="CASCADE"), index=True
+    )
+    key: Mapped[str] = mapped_column(String(40), nullable=False)
+    title: Mapped[str] = mapped_column(String(160), nullable=False)
+    description: Mapped[str] = mapped_column(String(2000), nullable=False)
+    affected_system: Mapped[str] = mapped_column(String(120), nullable=False)
+    owner: Mapped[str] = mapped_column(String(160), nullable=False)
+    likelihood: Mapped[int] = mapped_column(SmallInteger, nullable=False)
+    impact: Mapped[int] = mapped_column(SmallInteger, nullable=False)
+    score: Mapped[int] = mapped_column(
+        SmallInteger, Computed("likelihood * impact", persisted=True)
+    )
+    treatment: Mapped[str] = mapped_column(String(10), nullable=False)
+    status: Mapped[str] = mapped_column(String(12), nullable=False, server_default="open")
+    controls: Mapped[str | None] = mapped_column(String(2000))
+    review_date: Mapped[date] = mapped_column(Date, nullable=False)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), nullable=False
+    )
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), nullable=False
+    )
+
+
+class Incident(Base):
+    """Incident record (ADR-053). Platform incidents have no tenant."""
+
+    __tablename__ = "incidents"
+    __table_args__ = (
+        CheckConstraint(in_list("severity", INCIDENT_SEVERITIES), name="severity"),
+        CheckConstraint(in_list("status", INCIDENT_STATUSES), name="status"),
+        CheckConstraint("status <> 'closed' OR review IS NOT NULL", name="review"),
+        Index("ix_incidents_status", "status", "opened_at"),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=uuid.uuid4)
+    tenant_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("tenants.id", ondelete="CASCADE"), index=True
+    )
+    severity: Mapped[str] = mapped_column(String(4), nullable=False)
+    title: Mapped[str] = mapped_column(String(160), nullable=False)
+    summary: Mapped[str] = mapped_column(String(2000), nullable=False)
+    status: Mapped[str] = mapped_column(String(10), nullable=False, server_default="open")
+    opened_by: Mapped[str] = mapped_column(String(160), nullable=False)
+    opened_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), nullable=False
+    )
+    contained_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    resolved_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    closed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    review: Mapped[str | None] = mapped_column(String(4000))
+    risk_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("ai_risks.id", ondelete="SET NULL")
+    )
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), nullable=False
+    )
+
+
+class IncidentAction(Base):
+    """Append-only response record: what was done, by whom, when."""
+
+    __tablename__ = "incident_actions"
+    __table_args__ = (Index("ix_incident_actions_incident_id", "incident_id", "id"),)
+
+    id: Mapped[int] = mapped_column(BigInteger, Identity(always=True), primary_key=True)
+    incident_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("incidents.id", ondelete="CASCADE"), nullable=False
+    )
+    tenant_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("tenants.id", ondelete="CASCADE"), index=True
+    )
+    action: Mapped[str] = mapped_column(String(40), nullable=False)
+    target: Mapped[str | None] = mapped_column(String(200))
+    actor: Mapped[str] = mapped_column(String(160), nullable=False)
+    note: Mapped[str | None] = mapped_column(String(1000))
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now(), nullable=False
     )

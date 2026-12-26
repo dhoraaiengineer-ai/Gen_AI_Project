@@ -55,6 +55,9 @@ Analysis bodies (camelCase): `{"portfolioId"?, "ticker"?, "transactionId"?, "cus
 | GET | `/api/v1/runs/{requestId}` (status, timing, budget use) | `agents:run`: owner; `audit:read`: any run in the tenant (else 404) | ✅ |
 | POST | `/api/v1/runs/{requestId}/cancel` → `202` | `agents:run`: owner; `admin:manage`: any (else 404); paused runs: 409 | ✅ |
 | GET | `/api/v1/governance/usage[?days=]` (LLM calls, tokens, estimated cost by day/model + tenant policy) | `governance:read` | ✅ |
+| GET | `/api/v1/governance/audit-integrity` (recompute this tenant's audit hash chain) | `audit:read` | ✅ |
+| GET / PUT | `/api/v1/governance/risks`, `/risks/{key}` (AI risk register) | `governance:read` / `admin:manage` | ✅ |
+| GET / POST | `/api/v1/governance/incidents`, `/incidents/{id}`, `/incidents/{id}/status`, `/incidents/{id}/actions` | `audit:read` / `admin:manage` | ✅ |
 | GET | `/api/v1/governance/models` (registry + prompt versions), `/api/v1/governance/evaluations[?suite=&limit=]` (this tenant's runs) | `governance:read` (compliance, admin) | ✅ |
 | GET | `/api/v1/dashboard/overview`, `/compliance`, `/markets`, `/news`, `/agents`, `/activity`, `/ml/models`, `/system/status` | `dashboard:read` | ✅ |
 | GET | `/api/v1/dashboard/fraud` | `fraud:analyze` | ✅ |

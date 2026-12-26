@@ -30,6 +30,7 @@ from typing import Any, Protocol
 
 from src.core.context import request_id_var
 from src.core.errors import Forbidden, ProviderUnavailable, QuotaExceeded, RateLimited
+from src.core.metrics import GATEWAY_REFUSALS
 from src.core.ports import KeyValueStore
 from src.core.request_context import current_context
 from src.core.tenancy import current_tenant
@@ -143,19 +144,23 @@ class LlmGateway:
         tenant = self._tenant()
         policy = await self.policy(tenant)
         if policy.allowed_models and model_key not in policy.allowed_models:
+            GATEWAY_REFUSALS.labels(reason="model_not_allowed").inc()
             raise ModelNotAllowed(f"model {model_key} is not allowed for this tenant")
         if policy.daily_tokens is not None or policy.daily_cost_usd is not None:
             tokens, micro = await self._day_totals(tenant)
             if policy.daily_tokens is not None and tokens >= policy.daily_tokens:
+                GATEWAY_REFUSALS.labels(reason="daily_tokens").inc()
                 raise QuotaExceeded("the tenant's daily LLM token budget is used up",
                                     retry_after=_seconds_to_midnight())  # fmt: skip
             if policy.daily_cost_usd is not None and micro >= policy.daily_cost_usd * MICRO:
+                GATEWAY_REFUSALS.labels(reason="daily_cost").inc()
                 raise QuotaExceeded("the tenant's daily LLM cost budget is used up",
                                     retry_after=_seconds_to_midnight())  # fmt: skip
         if policy.requests_per_minute is not None:
             minute = int(time.time() // 60)
             count = await self.kv.incr(f"llm:rpm:{tenant}:{minute}", MINUTE_TTL)
             if count > policy.requests_per_minute:
+                GATEWAY_REFUSALS.labels(reason="rate").inc()
                 raise RateLimited("the tenant's LLM request rate is exceeded",
                                   retry_after=60 - time.time() % 60)  # fmt: skip
 

@@ -24,6 +24,7 @@ from collections.abc import Awaitable, Callable
 from typing import Any, Protocol, TypeVar
 
 from src.core.errors import RunCancelled, RuntimeDisabled, RunTimedOut
+from src.core.metrics import RUN_OUTCOMES
 from src.core.ports import KeyValueStore
 
 logger = logging.getLogger(__name__)
@@ -136,6 +137,7 @@ class RunControl:
         usage: dict[str, Any],
         error: str | None = None,
     ) -> None:
+        RUN_OUTCOMES.labels(status=status).inc()
         if self.store is None:
             return
         try:
